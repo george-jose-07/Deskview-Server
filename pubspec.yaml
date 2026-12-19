@@ -1,0 +1,47 @@
+name: deskview
+description: DeskView laptop app (Flutter desktop conversion of the Python app).
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.5.0   # keep whatever Android Studio generated for you (must be 3.5 or newer)
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # --- Firebase (same project: deskview-2026) ---
+  firebase_core: ^5.1.0
+  firebase_auth: ^7.0.1
+  cloud_firestore: ^7.1.0
+
+  # --- WebRTC + desktop integration ---
+  flutter_webrtc: ^1.8.0
+  window_manager: ^0.5.2
+  tray_manager: ^0.5.3
+  launch_at_startup: ^0.5.1
+  file_picker: ^11.0.3
+
+  # --- helpers ---
+  ffi: ^2.2.0
+  image: ^4.13.1
+  http: ^1.7.0
+  path: ^1.9.1
+  uuid: ^4.7.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: any
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/deskview.ico
+    - assets/deskview.png
+    - assets/deskview.ico
+    - assets/deskview_off.ico
+  fonts:
+    - family: BebasNeue
+      fonts:
+        - asset: assets/fonts/BebasNeue-Regular.ttf
