@@ -9,16 +9,9 @@ import 'package:uuid/uuid.dart';
 import '../core/app_core.dart';
 import 'system_stats.dart';
 
-class DeviceOwnedByOther implements Exception {
-  DeviceOwnedByOther(this.message);
-  final String message;
-  @override
-  String toString() => message;
-}
-
 class DeviceInfo {
   DeviceInfo({required this.id, required this.name, required this.accessGranted, required this.online,
-      required this.viewOnly, required this.viewOnlyLocked});
+    required this.viewOnly, required this.viewOnlyLocked});
   final String id, name;
   final bool accessGranted, online, viewOnly, viewOnlyLocked;
 }
@@ -62,31 +55,31 @@ class FirebaseService {
 
   // ---------- messages (same wording as the Python app) ----------
   static String signInMessage(FirebaseAuthException e) => switch (e.code) {
-        'invalid-credential' || 'wrong-password' || 'user-not-found' || 'invalid-login-credentials' => 'Wrong email or password.',
-        'user-disabled' => 'This account is disabled.',
-        'invalid-email' => "That email address isn't valid.",
-        'too-many-requests' => 'Too many attempts. Try again later.',
-        'network-request-failed' => 'No internet connection.',
-        _ => 'Sign-in failed (${e.code}).',
-      };
+    'invalid-credential' || 'wrong-password' || 'user-not-found' || 'invalid-login-credentials' => 'Wrong email or password.',
+    'user-disabled' => 'This account is disabled.',
+    'invalid-email' => "That email address isn't valid.",
+    'too-many-requests' => 'Too many attempts. Try again later.',
+    'network-request-failed' => 'No internet connection.',
+    _ => 'Sign-in failed (${e.code}).',
+  };
 
   static String signUpMessage(FirebaseAuthException e) => switch (e.code) {
-        'email-already-in-use' => 'An account with this email already exists. Go back and sign in instead.',
-        'invalid-email' => "That email address isn't valid.",
-        'weak-password' => 'Choose a stronger password.',
-        'operation-not-allowed' => 'Creating accounts with email is turned off for this app.',
-        'too-many-requests' => 'Too many attempts. Try again later.',
-        'network-request-failed' => 'No internet connection.',
-        _ => 'Sign-up failed (${e.code}).',
-      };
+    'email-already-in-use' => 'An account with this email already exists. Go back and sign in instead.',
+    'invalid-email' => "That email address isn't valid.",
+    'weak-password' => 'Choose a stronger password.',
+    'operation-not-allowed' => 'Creating accounts with email is turned off for this app.',
+    'too-many-requests' => 'Too many attempts. Try again later.',
+    'network-request-failed' => 'No internet connection.',
+    _ => 'Sign-up failed (${e.code}).',
+  };
 
   static String resetMessage(FirebaseAuthException e) => switch (e.code) {
-        'user-not-found' => 'No account uses that email.',
-        'invalid-email' => "That email address isn't valid.",
-        'too-many-requests' => 'Too many attempts. Try again later.',
-        'network-request-failed' => 'No internet connection.',
-        _ => 'Could not send the email (${e.code}).',
-      };
+    'user-not-found' => 'No account uses that email.',
+    'invalid-email' => "That email address isn't valid.",
+    'too-many-requests' => 'Too many attempts. Try again later.',
+    'network-request-failed' => 'No internet connection.',
+    _ => 'Could not send the email (${e.code}).',
+  };
 
   // ---------- account ----------
   static Future<AppUser> signIn(String email, String password) async {
@@ -148,18 +141,18 @@ class FirebaseService {
   /// Adds this laptop to the signed-in account and refreshes its static details.
   /// Returns true if remote access is currently ON.
   static Future<bool> registerDevice(AppUser user) async {
-    DocumentSnapshot<Map<String, dynamic>> doc;
+    DocumentSnapshot<Map<String, dynamic>>? doc;
+    var lockedByOther = false;
     try {
       doc = await deviceRef.get();
     } on FirebaseException catch (e) {
-      if (e.code == 'permission-denied') {
-        throw DeviceOwnedByOther('This laptop belongs to another account. Remove it from that account first.');
-      }
-      rethrow;
+      if (e.code != 'permission-denied') rethrow;
+      lockedByOther = true; // another account's record: take it over below
     }
-    final existing = doc.data() ?? {};
+    final existing = doc?.data() ?? {};
     final owner = existing['owner_uid'];
-    final changedOwner = owner != null && owner.toString().isNotEmpty && owner != user.uid;
+    final changedOwner = lockedByOther ||
+        (owner != null && owner.toString().isNotEmpty && owner != user.uid);
     final stats = SystemStats.instance;
     final profile = <String, dynamic>{
       'name': Platform.localHostname,
@@ -170,16 +163,16 @@ class FirebaseService {
       'owner_uid': user.uid,
       'owner_email': user.email,
     };
-    if (!doc.exists) {
-      profile['access_granted'] = false;
-      profile['created_at'] = FieldValue.serverTimestamp();
-      dlog('This laptop was added to your account');
-    } else if (changedOwner) {
+    if (changedOwner) {
       profile['access_granted'] = false; // the new owner must turn access on themselves
       profile['view_only'] = false;
       profile['view_only_locked'] = false;
       profile['display_name'] = '';
       dlog('This laptop moved from ${existing['owner_email'] ?? 'another account'} to ${user.email}');
+    } else if (doc == null || !doc.exists) {
+      profile['access_granted'] = false;
+      profile['created_at'] = FieldValue.serverTimestamp();
+      dlog('This laptop was added to your account');
     }
     await deviceRef.set(profile, SetOptions(merge: true));
     return changedOwner ? false : existing['access_granted'] == true;

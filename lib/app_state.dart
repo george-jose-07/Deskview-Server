@@ -108,16 +108,16 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
     final ctx = navigatorKey.currentContext;
     if (ctx == null) return false;
     return await showDialog<bool>(
-          context: ctx,
-          builder: (c) => AlertDialog(
-            title: const Text('DeskView'),
-            content: Text(message),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('No')),
-              TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Yes')),
-            ],
-          ),
-        ) ??
+      context: ctx,
+      builder: (c) => AlertDialog(
+        title: const Text('DeskView'),
+        content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('No')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Yes')),
+        ],
+      ),
+    ) ??
         false;
   }
 
@@ -161,7 +161,7 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
     if (user != null) return;
     try {
       final fb = await FirebaseAuth.instance.authStateChanges().first.timeout(
-            const Duration(seconds: 4), onTimeout: () => FirebaseAuth.instance.currentUser);
+          const Duration(seconds: 4), onTimeout: () => FirebaseAuth.instance.currentUser);
       if (fb == null) {
         setLoginMsg('');
         if (startHidden) windowManager.show(); // nobody is signed in: the user has to see this
@@ -246,9 +246,6 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
       } else {
         dlog("Remote access is OFF. Press 'Grant access' to turn it on.");
       }
-    } on DeviceOwnedByOther catch (e) {
-      _setBusy(false);
-      await signOut(e.message, true);
     } catch (e) {
       _setBusy(false);
       _registerFailures++;
