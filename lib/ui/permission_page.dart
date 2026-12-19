@@ -110,8 +110,9 @@ class _DevicesTab extends StatelessWidget {
       Expanded(
         child: Panel(
           padding: 6,
-          child: !app.devicesLoaded
-              ? Column(children: [
+          child: Loadable(
+              loading: !app.devicesLoaded,
+              skeleton: Column(children: [
                   for (var i = 0; i < 3; i++)
                     Padding(
                       padding: const EdgeInsets.all(14),
@@ -123,8 +124,8 @@ class _DevicesTab extends StatelessWidget {
                         const Skeleton(78, 24),
                       ]),
                     ),
-                ])
-              : app.devices.isEmpty
+                ]),
+              child: app.devices.isEmpty
                   ? Center(child: Text('No devices on this account yet.', style: TextStyle(color: p.muted)))
                   : ListView.separated(
                       itemCount: app.devices.length,
@@ -162,6 +163,7 @@ class _DevicesTab extends StatelessWidget {
                         );
                       },
                     ),
+          ),
         ),
       ),
       const SizedBox(height: 10),

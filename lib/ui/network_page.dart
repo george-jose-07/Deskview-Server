@@ -9,6 +9,7 @@ import '../services/live_monitor.dart';
 import '../services/net_tools.dart';
 import 'charts.dart';
 import 'page_frame.dart';
+import 'skeletons.dart';
 import 'widgets.dart';
 
 /// Live network speed, the current connection, internet health, a speed test and a connection check.
@@ -149,30 +150,58 @@ class _NetworkPageState extends State<NetworkPage> {
     ]);
   }
 
+  Widget _liveSpeedSkeleton() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(spacing: 40, runSpacing: 12, children: [
+          for (var i = 0; i < 2; i++)
+            const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Skeleton(84, 14),
+              SizedBox(height: 8),
+              Skeleton(124, 40, radius: 8),
+              SizedBox(height: 6),
+              Skeleton(64, 11),
+            ]),
+          const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Skeleton(130, 14),
+            SizedBox(height: 12),
+            Skeleton(150, 12),
+            SizedBox(height: 8),
+            Skeleton(130, 12),
+          ]),
+        ]),
+        const SizedBox(height: 12),
+        const Skeleton(double.infinity, 130, radius: 8),
+        const SizedBox(height: 8),
+        const Skeleton(210, 11),
+      ]);
+
   Widget _liveSpeed(BuildContext context) {
     final p = context.pal;
     return Panel(
       padding: 18,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Wrap(spacing: 40, runSpacing: 12, children: [
-          _speedBlock(context, 'Download', mon.netDown, p.series2, Icons.arrow_downward_rounded),
-          _speedBlock(context, 'Upload', mon.netUp, p.series1, Icons.arrow_upward_rounded),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Since DeskView started', style: TextStyle(color: p.muted)),
-            const SizedBox(height: 10),
-            Text('Downloaded ${formatBytes(mon.sessionDown)}'),
-            const SizedBox(height: 2),
-            Text('Uploaded ${formatBytes(mon.sessionUp)}'),
+      child: Loadable(
+        loading: !mon.ready,
+        skeleton: _liveSpeedSkeleton(),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Wrap(spacing: 40, runSpacing: 12, children: [
+            _speedBlock(context, 'Download', mon.netDown, p.series2, Icons.arrow_downward_rounded),
+            _speedBlock(context, 'Upload', mon.netUp, p.series1, Icons.arrow_upward_rounded),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Since DeskView started', style: TextStyle(color: p.muted)),
+              const SizedBox(height: 10),
+              Text('Downloaded ${formatBytes(mon.sessionDown)}'),
+              const SizedBox(height: 2),
+              Text('Uploaded ${formatBytes(mon.sessionUp)}'),
+            ]),
           ]),
+          const SizedBox(height: 12),
+          LineGraph(
+            height: 130, minTop: 102400, label: formatSpeed,
+            series: [GraphSeries(mon.netDownHistory, p.series2), GraphSeries(mon.netUpHistory, p.series1)],
+          ),
+          const SizedBox(height: 8),
+          Wrap(spacing: 16, children: [LegendDot(p.series2, 'Download'), LegendDot(p.series1, 'Upload'), Text('last 60 seconds', style: TextStyle(fontSize: 12, color: p.muted))]),
         ]),
-        const SizedBox(height: 12),
-        LineGraph(
-          height: 130, minTop: 102400, label: formatSpeed,
-          series: [GraphSeries(mon.netDownHistory, p.series2), GraphSeries(mon.netUpHistory, p.series1)],
-        ),
-        const SizedBox(height: 8),
-        Wrap(spacing: 16, children: [LegendDot(p.series2, 'Download'), LegendDot(p.series1, 'Upload'), Text('last 60 seconds', style: TextStyle(fontSize: 12, color: p.muted))]),
-      ]),
+      ),
     );
   }
 
@@ -188,7 +217,9 @@ class _NetworkPageState extends State<NetworkPage> {
     final w = wifi;
     final rows = <Widget>[];
     if (w == null) {
-      rows.add(Text(wifiError ?? 'Reading the connection...', style: TextStyle(fontSize: 13, color: wifiError == null ? p.muted : p.bad)));
+      rows.add(wifiError == null
+          ? const SkeletonInfoRows(count: 8)
+          : Text(wifiError!, style: TextStyle(fontSize: 13, color: p.bad)));
     } else {
       final connected = w['connected'] == true;
       rows.add(InfoRow('Status', Align(alignment: Alignment.centerLeft, child: DvChip(connected ? 'Connected to Wi-Fi' : 'Not on Wi-Fi (wired or offline)', kind: connected ? 'good' : 'warn'))));
@@ -278,6 +309,12 @@ class _NetworkPageState extends State<NetworkPage> {
           Expanded(child: Text(testStatus, style: TextStyle(fontSize: 12, color: p.muted))),
         ]),
         if (speedError != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(speedError!, style: TextStyle(fontSize: 12, color: p.bad))),
+        if (testing) ...[
+          const SizedBox(height: 14),
+          const Wrap(spacing: 30, runSpacing: 10, children: [
+            SkeletonStat(width: 96), SkeletonStat(width: 80), SkeletonStat(width: 70), SkeletonStat(width: 60),
+          ]),
+        ],
         if (s != null) ...[
           const SizedBox(height: 14),
           Wrap(spacing: 30, runSpacing: 10, children: [
@@ -307,6 +344,20 @@ class _NetworkPageState extends State<NetworkPage> {
         const SizedBox(height: 12),
         DvButton(checking ? 'Checking...' : 'Check connection', checking ? null : _runCheck, height: 36),
         if (qualityError != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(qualityError!, style: TextStyle(fontSize: 12, color: p.bad))),
+        if (checking) ...[
+          const SizedBox(height: 14),
+          for (var i = 0; i < 2; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(children: [
+                const Skeleton(9, 9, radius: 5),
+                const SizedBox(width: 10),
+                Skeleton(230.0 - i * 60, 12),
+              ]),
+            ),
+          const SizedBox(height: 6),
+          const SkeletonInfoRows(count: 3, labelWidth: 90),
+        ],
         if (q != null && verdict != null) ...[
           const SizedBox(height: 14),
           for (final m in (verdict['messages'] as List))

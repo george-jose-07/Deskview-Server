@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../services/live_monitor.dart';
 import 'charts.dart';
 import 'page_frame.dart';
+import 'skeletons.dart';
 import 'widgets.dart';
 
 /// Live dashboard: usage and speed graphs for CPU, GPU, memory, disk and network.
@@ -58,15 +59,23 @@ class _HomePageState extends State<HomePage> {
         return PageFrame(
           title: 'Home',
           subtitle: name.isEmpty ? _greeting() : '${_greeting()}, $name',
-          trailing: Wrap(spacing: 8, runSpacing: 6, children: [
-            DvChip(app.access ? 'Remote access on' : 'Remote access off', kind: app.access ? 'good' : 'muted'),
-            if (mon.uptimeSeconds > 0) DvChip('Up ${_uptime(mon.uptimeSeconds)}', kind: 'accent'),
-            if (b != null)
-              DvChip('Battery ${b['percent']}%${b['plugged'] == true ? ', charging' : ''}',
-                  kind: (b['plugged'] == true || (b['percent'] as int) > 25) ? 'good' : 'warn'),
-          ]),
+          trailing: Loadable(
+            loading: !mon.ready,
+            skeleton: const Wrap(spacing: 8, runSpacing: 6, children: [Skeleton(118, 26, radius: 13), Skeleton(74, 26, radius: 13)]),
+            child: Wrap(spacing: 8, runSpacing: 6, children: [
+              DvChip(app.access ? 'Remote access on' : 'Remote access off', kind: app.access ? 'good' : 'muted'),
+              if (mon.uptimeSeconds > 0) DvChip('Up ${_uptime(mon.uptimeSeconds)}', kind: 'accent'),
+              if (b != null)
+                DvChip('Battery ${b['percent']}%${b['plugged'] == true ? ', charging' : ''}',
+                    kind: (b['plugged'] == true || (b['percent'] as int) > 25) ? 'good' : 'warn'),
+            ]),
+          ),
           child: Column(children: [
-            CardGrid(children: [_cpu(context), _gpu(context), _memory(context), _disk(context), _network(context), _topCpu(context)]),
+            CardGrid(children: [
+              _card(_cpu(context)), _card(_gpu(context)), _card(_memory(context)),
+              _card(_disk(context)), _card(_network(context)),
+              _topCpu(context),
+            ]),
             const SizedBox(height: 14),
             TwoUp(_drives(context), _topRam(context)),
             const SizedBox(height: 14),
@@ -76,6 +85,9 @@ class _HomePageState extends State<HomePage> {
       },
     );
   }
+
+  /// A graph card shows a shimmering placeholder until the first reading arrives.
+  Widget _card(Widget content) => Loadable(loading: !mon.ready, skeleton: const SkeletonMetricCard(), child: content);
 
   // ---------- the five graph cards ----------
 
@@ -164,21 +176,24 @@ class _HomePageState extends State<HomePage> {
       padding: 16,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const SectionTitle(Icons.speed_rounded, 'Busiest programs'),
-        if (rows.isEmpty)
-          Text('Reading running programs...', style: TextStyle(fontSize: 12, color: p.muted))
-        else
-          for (final r in rows.take(5))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 9),
-              child: Column(children: [
-                Row(children: [
-                  Expanded(child: Text('${r['name']}', overflow: TextOverflow.ellipsis)),
-                  Text('${r['value']}%', style: TextStyle(fontSize: 12, color: p.muted)),
+        Loadable(
+          loading: rows.isEmpty,
+          skeleton: const SkeletonBarRows(),
+          child: Column(children: [
+            for (final r in rows.take(5))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 9),
+                child: Column(children: [
+                  Row(children: [
+                    Expanded(child: Text('${r['name']}', overflow: TextOverflow.ellipsis)),
+                    Text('${r['value']}%', style: TextStyle(fontSize: 12, color: p.muted)),
+                  ]),
+                  const SizedBox(height: 4),
+                  UsageBar(((r['value'] as num) * 4).toDouble(), height: 5, color: p.accent),
                 ]),
-                const SizedBox(height: 4),
-                UsageBar(((r['value'] as num) * 4).toDouble(), height: 5, color: p.accent),
-              ]),
-            ),
+              ),
+          ]),
+        ),
       ]),
     );
   }
@@ -192,21 +207,24 @@ class _HomePageState extends State<HomePage> {
       padding: 16,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const SectionTitle(Icons.sd_storage_rounded, 'Most memory'),
-        if (rows.isEmpty)
-          Text('Reading running programs...', style: TextStyle(fontSize: 12, color: p.muted))
-        else
-          for (final r in rows.take(5))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 9),
-              child: Column(children: [
-                Row(children: [
-                  Expanded(child: Text('${r['name']}', overflow: TextOverflow.ellipsis)),
-                  Text(size(r['value'] as num), style: TextStyle(fontSize: 12, color: p.muted)),
+        Loadable(
+          loading: rows.isEmpty,
+          skeleton: const SkeletonBarRows(),
+          child: Column(children: [
+            for (final r in rows.take(5))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 9),
+                child: Column(children: [
+                  Row(children: [
+                    Expanded(child: Text('${r['name']}', overflow: TextOverflow.ellipsis)),
+                    Text(size(r['value'] as num), style: TextStyle(fontSize: 12, color: p.muted)),
+                  ]),
+                  const SizedBox(height: 4),
+                  UsageBar((r['value'] as num) / biggest * 100, height: 5, color: p.good),
                 ]),
-                const SizedBox(height: 4),
-                UsageBar((r['value'] as num) / biggest * 100, height: 5, color: p.good),
-              ]),
-            ),
+              ),
+          ]),
+        ),
       ]),
     );
   }
@@ -218,22 +236,25 @@ class _HomePageState extends State<HomePage> {
       padding: 16,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const SectionTitle(Icons.folder_open_rounded, 'Drives'),
-        if (rows.isEmpty)
-          Text('Reading drives...', style: TextStyle(fontSize: 12, color: p.muted))
-        else
-          for (final d in rows)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 11),
-              child: Column(children: [
-                Row(children: [
-                  Text('${d['name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                  const Spacer(),
-                  Text('${d['free_gb']} GB free of ${(d['total_gb'] as num).toStringAsFixed(0)} GB', style: TextStyle(fontSize: 12, color: p.muted)),
+        Loadable(
+          loading: rows.isEmpty,
+          skeleton: const SkeletonBarRows(count: 2),
+          child: Column(children: [
+            for (final d in rows)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 11),
+                child: Column(children: [
+                  Row(children: [
+                    Text('${d['name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    const Spacer(),
+                    Text('${d['free_gb']} GB free of ${(d['total_gb'] as num).toStringAsFixed(0)} GB', style: TextStyle(fontSize: 12, color: p.muted)),
+                  ]),
+                  const SizedBox(height: 5),
+                  UsageBar((d['percent'] as num).toDouble()),
                 ]),
-                const SizedBox(height: 5),
-                UsageBar((d['percent'] as num).toDouble()),
-              ]),
-            ),
+              ),
+          ]),
+        ),
       ]),
     );
   }
@@ -244,10 +265,25 @@ class _HomePageState extends State<HomePage> {
       padding: 16,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const SectionTitle(Icons.grid_view_rounded, 'Processor threads'),
-        if (mon.cores.isEmpty)
-          Text('Reading the processor...', style: TextStyle(fontSize: 12, color: p.muted))
-        else
-          LayoutBuilder(builder: (context, c) {
+        Loadable(
+          loading: mon.cores.isEmpty,
+          skeleton: LayoutBuilder(builder: (context, c) {
+            final cols = c.maxWidth >= 900 ? 4 : (c.maxWidth >= 640 ? 3 : 2);
+            const gap = 18.0;
+            final w = (c.maxWidth - gap * (cols - 1)) / cols;
+            return Wrap(spacing: gap, runSpacing: 10, children: [
+              for (var i = 0; i < cols * 3; i++)
+                SizedBox(
+                  width: w, height: 18,
+                  child: const Row(children: [
+                    SizedBox(width: 26, child: Align(alignment: Alignment.centerLeft, child: Skeleton(12, 11))),
+                    Expanded(child: Skeleton(double.infinity, 6, radius: 3)),
+                    SizedBox(width: 42, child: Align(alignment: Alignment.centerRight, child: Skeleton(26, 11))),
+                  ]),
+                ),
+            ]);
+          }),
+          child: LayoutBuilder(builder: (context, c) {
             final cols = c.maxWidth >= 900 ? 4 : (c.maxWidth >= 640 ? 3 : 2);
             const gap = 18.0;
             final w = (c.maxWidth - gap * (cols - 1)) / cols;
@@ -263,6 +299,7 @@ class _HomePageState extends State<HomePage> {
                 ),
             ]);
           }),
+        ),
       ]),
     );
   }

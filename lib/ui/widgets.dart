@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 
 import '../core/app_core.dart';
 import '../core/theme.dart';
@@ -349,39 +350,93 @@ class _SparkPainter extends CustomPainter {
   bool shouldRepaint(_SparkPainter o) => true;
 }
 
-/// A shimmering placeholder while something loads.
-class Skeleton extends StatefulWidget {
-  const Skeleton(this.w, this.h, {super.key});
-  final double w, h;
+/// One clock for every placeholder on screen, so they all sweep in step.
+/// It only ticks while at least one [Skeleton] is showing.
+class _ShimmerClock extends ChangeNotifier {
+  _ShimmerClock._();
+  static final instance = _ShimmerClock._();
+  static const _periodMs = 1500;
+
+  Ticker? _ticker;
+  int _listeners = 0;
+  double value = 0; // 0 to 1, restarts every sweep
+
   @override
-  State<Skeleton> createState() => _SkeletonState();
+  void addListener(VoidCallback listener) {
+    super.addListener(listener);
+    _listeners++;
+    _ticker ??= Ticker((elapsed) {
+      value = (elapsed.inMilliseconds % _periodMs) / _periodMs;
+      notifyListeners();
+    })..start();
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (_listeners > 0) _listeners--;
+    if (_listeners == 0) {
+      _ticker?.dispose();
+      _ticker = null;
+    }
+  }
 }
 
-class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin {
-  late final AnimationController c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat();
+/// Slides a gradient sideways by a fraction of the box width.
+class _Sweep extends GradientTransform {
+  const _Sweep(this.slide);
+  final double slide;
   @override
-  void dispose() {
-    c.dispose();
-    super.dispose();
-  }
+  Matrix4? transform(Rect bounds, {TextDirection? textDirection}) => Matrix4.translationValues(bounds.width * slide, 0, 0);
+}
+
+/// A shimmering placeholder while something loads. [w] may be [double.infinity] inside a bounded parent.
+/// With "Reduce motion" on it is a plain, still block.
+class Skeleton extends StatelessWidget {
+  const Skeleton(this.w, this.h, {super.key, this.radius = 6});
+  final double w, h, radius;
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return AnimatedBuilder(
-      animation: c,
+    final base = Color.lerp(p.panel, p.line, 0.9)!;
+    final glint = p.dark ? Color.lerp(p.line, p.muted, 0.22)! : Color.lerp(p.line, Colors.white, 0.6)!;
+    final shape = BorderRadius.circular(radius);
+    if (Prefs.reduceMotion) {
+      return Container(width: w, height: h, decoration: BoxDecoration(color: base, borderRadius: shape));
+    }
+    return ListenableBuilder(
+      listenable: _ShimmerClock.instance,
       builder: (_, __) => Container(
-        width: widget.w, height: widget.h,
+        width: w, height: h,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: shape,
           gradient: LinearGradient(
-            begin: Alignment(-1 + 3 * (Prefs.reduceMotion ? 0.5 : c.value), 0), end: Alignment(3 * (Prefs.reduceMotion ? 0.5 : c.value), 0),
-            colors: [Color.lerp(p.panel, p.line, 0.9)!, Color.lerp(p.line, p.muted, 0.18)!, Color.lerp(p.panel, p.line, 0.9)!],
+            colors: [base, glint, base],
+            stops: const [0.35, 0.5, 0.65],
+            transform: _Sweep(-1.2 + 2.4 * _ShimmerClock.instance.value),
           ),
         ),
       ),
     );
   }
+}
+
+/// Shows [skeleton] while [loading], then fades into [child]. Both fill the same space.
+class Loadable extends StatelessWidget {
+  const Loadable({super.key, required this.loading, required this.skeleton, required this.child});
+  final bool loading;
+  final Widget skeleton, child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+        duration: motion(260),
+        layoutBuilder: (current, previous) => Stack(
+          alignment: Alignment.topCenter, fit: StackFit.passthrough,
+          children: [...previous, if (current != null) current],
+        ),
+        child: KeyedSubtree(key: ValueKey<bool>(loading), child: loading ? skeleton : child),
+      );
 }
 
 class SwitchRow extends StatelessWidget {

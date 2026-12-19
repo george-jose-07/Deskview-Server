@@ -171,11 +171,19 @@ class _GeneralTabState extends State<_GeneralTab> {
         padding: const EdgeInsets.only(top: 2, bottom: 8),
         child: Text("This is how this laptop appears in the phone app's device list.", style: TextStyle(fontSize: 12, color: p.muted)),
       ),
-      Row(children: [
-        Expanded(child: TextField(controller: deviceNameCtl, onSubmitted: (v) => app.saveName(v))),
-        const SizedBox(width: 10),
-        DvButton('Save name', () => app.saveName(deviceNameCtl.text), kind: 'primary', height: 46),
-      ]),
+      Loadable(
+        loading: !app.devicesLoaded,
+        skeleton: const Row(children: [
+          Expanded(child: Skeleton(double.infinity, 50, radius: 10)),
+          SizedBox(width: 10),
+          Skeleton(104, 46, radius: 9),
+        ]),
+        child: Row(children: [
+          Expanded(child: TextField(controller: deviceNameCtl, onSubmitted: (v) => app.saveName(v))),
+          const SizedBox(width: 10),
+          DvButton('Save name', () => app.saveName(deviceNameCtl.text), kind: 'primary', height: 46),
+        ]),
+      ),
     ]));
   }
 }

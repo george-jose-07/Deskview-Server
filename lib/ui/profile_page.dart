@@ -110,20 +110,34 @@ class _ProfilePageState extends State<ProfilePage> {
             padding: 22,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const FieldLabel('Full name', top: 0),
-              TextField(controller: nameCtl),
+              Loadable(
+                loading: app.profileLoading,
+                skeleton: const Skeleton(double.infinity, 50, radius: 10),
+                child: TextField(controller: nameCtl),
+              ),
               const FieldLabel('Email', top: 12),
               Text(app.user?.email ?? ''),
               const FieldLabel('Date of birth', top: 12),
-              Row(children: [
-                _drop('Day', day, [for (var d = 1; d <= 31; d++) d], (v) => setState(() => day = v), 80),
-                const SizedBox(width: 8),
-                _drop('Month', month, [for (var m = 1; m <= 12; m++) m], (v) => setState(() => month = v), 150, label: (m) => months[m - 1]),
-                const SizedBox(width: 8),
-                _drop('Year', year, [for (var y = DateTime.now().year; y >= 1900; y--) y], (v) => setState(() => year = v), 100),
-              ]),
+              Loadable(
+                loading: app.profileLoading,
+                skeleton: const Row(children: [
+                  Skeleton(80, 50, radius: 10),
+                  SizedBox(width: 8),
+                  Skeleton(150, 50, radius: 10),
+                  SizedBox(width: 8),
+                  Skeleton(100, 50, radius: 10),
+                ]),
+                child: Row(children: [
+                  _drop('Day', day, [for (var d = 1; d <= 31; d++) d], (v) => setState(() => day = v), 80),
+                  const SizedBox(width: 8),
+                  _drop('Month', month, [for (var m = 1; m <= 12; m++) m], (v) => setState(() => month = v), 150, label: (m) => months[m - 1]),
+                  const SizedBox(width: 8),
+                  _drop('Year', year, [for (var y = DateTime.now().year; y >= 1900; y--) y], (v) => setState(() => year = v), 100),
+                ]),
+              ),
               const SizedBox(height: 16),
               Row(children: [
-                DvButton('Save details', app.busy ? null : _save, kind: 'primary'),
+                DvButton('Save details', app.busy || app.profileLoading ? null : _save, kind: 'primary'),
                 const SizedBox(width: 14),
                 Expanded(child: Text(app.settingsProfileMsg, style: TextStyle(fontSize: 12, color: app.settingsProfileErr ? p.bad : p.muted))),
               ]),

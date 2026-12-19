@@ -47,6 +47,7 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
   String settingsProfileMsg = '', settingsPasswordMsg = '';
   bool settingsProfileErr = false, settingsPasswordErr = false;
   Profile? profile;
+  bool profileLoading = false;
 
   final DateTime _started = DateTime.now();
   int _registerFailures = 0;
@@ -433,12 +434,14 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
     if (u == null) return;
     settingsProfileMsg = settingsPasswordMsg = '';
     profile = Profile(u.name, null);
+    profileLoading = true;
     try {
       profile = await FirebaseService.loadProfile(u.uid);
     } catch (e) {
       settingsProfileMsg = 'Could not load your details: $e';
       settingsProfileErr = true;
     }
+    profileLoading = false;
     notifyListeners();
   }
 
