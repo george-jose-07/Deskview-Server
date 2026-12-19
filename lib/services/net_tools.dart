@@ -535,7 +535,7 @@ Future<Map<String, dynamic>> speedUpload({int seconds = 6, int streams = 3, int 
 class NetworkMonitor {
   static const checkEvery = Duration(seconds: 10);
   static const saveEvery = 300;
-  final File _file = File(basePath('network_history.json'));
+  final File _file = File(dataPath('network_history.json'));
   Timer? _timer;
   Map<String, dynamic> _data = {'first_seen': null, 'saved_at': null, 'days': <String, dynamic>{}, 'outages': <dynamic>[]};
   ({int down, int up})? _counters;

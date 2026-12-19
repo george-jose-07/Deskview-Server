@@ -5,8 +5,8 @@ import '../app_state.dart';
 import '../core/app_core.dart';
 import '../core/theme.dart';
 import 'login_screens.dart';
-import 'main_screen.dart';
-import 'settings_screen.dart';
+import 'shell.dart';
+import 'splash_screen.dart';
 
 class DeskViewApp extends StatefulWidget {
   const DeskViewApp(this.app, {super.key});
@@ -32,10 +32,9 @@ class _DeskViewAppState extends State<DeskViewApp> with WidgetsBindingObserver {
   void didChangePlatformBrightness() => setState(() {}); // "Auto" follows Windows
 
   Pal _pal() {
-    final choice = Prefs.theme == 'auto'
-        ? (WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark ? 'midnight' : 'light')
-        : Prefs.theme;
-    return palFor(choice);
+    final system = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    final dark = Prefs.mode == 'dark' || (Prefs.mode == 'auto' && system == Brightness.dark);
+    return palFor(Prefs.accent, dark);
   }
 
   @override
@@ -58,10 +57,10 @@ class _DeskViewAppState extends State<DeskViewApp> with WidgetsBindingObserver {
               child: KeyedSubtree(
                 key: ValueKey(app.screen),
                 child: switch (app.screen) {
+                  Screen.splash => SplashScreen(app),
                   Screen.login => LoginScreen(app),
                   Screen.signup => SignupScreen(app),
-                  Screen.main => MainScreen(app),
-                  Screen.settings => SettingsScreen(app),
+                  Screen.main => AppShell(app),
                 },
               ),
             ),

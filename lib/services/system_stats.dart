@@ -348,6 +348,14 @@ class SystemStats {
   double storageTotalGb() => round2((diskUsage(systemDrive)?.total ?? 0) / 1073741824);
   int uptimeSeconds() => getTickCount64() ~/ 1000;
 
+  /// Total bytes read from / written to all physical disks since boot.
+  ({int read, int write}) diskBytes() => _diskBytes();
+
+  /// The top-programs list is refreshed in the background (at most every ~5 seconds).
+  void refreshProcesses() => _procs.maybeRefresh();
+  List<Map<String, dynamic>> get topCpu => _procs.topCpu;
+  List<Map<String, dynamic>> get topRam => _procs.topRam;
+
   Map<String, dynamic>? battery() {
     final b = calloc<Uint8>(12);
     try {

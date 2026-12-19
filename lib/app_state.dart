@@ -18,14 +18,18 @@ import 'services/server.dart';
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<ScaffoldMessengerState> messengerKey = GlobalKey<ScaffoldMessengerState>();
 
-enum Screen { login, signup, main, settings }
+enum Screen { splash, login, signup, main }
+
+/// Pages of the side panel.
+enum NavPage { home, permission, network, profile, settings, about }
 
 class AppState extends ChangeNotifier with TrayListener, WindowListener {
   AppState({required this.canAutostart});
   final bool canAutostart;
   final ServerRunner runner = ServerRunner();
 
-  Screen screen = Screen.login;
+  Screen screen = Screen.splash; // first screen while the saved login is checked
+  NavPage page = NavPage.home;
   AppUser? user;
   List<DeviceInfo> devices = [];
   bool devicesLoaded = false;
@@ -44,6 +48,7 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
   bool settingsProfileErr = false, settingsPasswordErr = false;
   Profile? profile;
 
+  final DateTime _started = DateTime.now();
   int _registerFailures = 0;
   double _viewPauseUntil = 0;
   bool _hintShown = false;
@@ -156,6 +161,12 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
     notifyListeners();
   }
 
+  /// Keeps the splash screen up long enough to be seen.
+  Future<void> _splashHold() async {
+    final left = const Duration(milliseconds: 1800) - DateTime.now().difference(_started);
+    if (!left.isNegative) await Future.delayed(left);
+  }
+
   // ---------- sign in / up / out ----------
   Future<void> tryRestore({bool startHidden = false}) async {
     if (user != null) return;
@@ -163,11 +174,14 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
       final fb = await FirebaseAuth.instance.authStateChanges().first.timeout(
           const Duration(seconds: 4), onTimeout: () => FirebaseAuth.instance.currentUser);
       if (fb == null) {
+        await _splashHold();
+        screen = Screen.login;
         setLoginMsg('');
         if (startHidden) windowManager.show(); // nobody is signed in: the user has to see this
         return;
       }
       await fb.getIdToken(true); // rejected here when the password changed or the account was removed
+      await _splashHold();
       await enterMain(AppUser(email: fb.email ?? '', uid: fb.uid, name: fb.displayName ?? ''));
     } on FirebaseAuthException catch (e) {
       if (e.code == 'network-request-failed') {
@@ -176,6 +190,7 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
         Timer(const Duration(seconds: 10), () => tryRestore());
       } else {
         await FirebaseAuth.instance.signOut();
+        screen = Screen.login;
         setLoginMsg('');
         windowManager.show();
       }
@@ -220,6 +235,7 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
   Future<void> enterMain(AppUser u) async {
     user = u;
     screen = Screen.main;
+    page = NavPage.home;
     notifyListeners();
     dlog('Signed in as ${u.email}');
     unawaited(FirebaseService.loadProfile(u.uid).then((pf) {
@@ -402,12 +418,21 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
     }
   }
 
-  Future<void> openSettings() async {
+  void navigate(NavPage next) {
+    if (screen == Screen.main && page == next) return;
+    screen = Screen.main;
+    page = next;
+    if (next == NavPage.profile) unawaited(_loadProfile());
+    notifyListeners();
+  }
+
+  void openSettings() => navigate(NavPage.settings);
+
+  Future<void> _loadProfile() async {
     final u = user;
     if (u == null) return;
     settingsProfileMsg = settingsPasswordMsg = '';
     profile = Profile(u.name, null);
-    go(Screen.settings);
     try {
       profile = await FirebaseService.loadProfile(u.uid);
     } catch (e) {
@@ -464,9 +489,16 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
     notifyListeners();
   }
 
-  void changeTheme(String choice) {
-    if (choice == Prefs.theme) return;
-    Prefs.theme = choice;
+  void setMode(String mode) {
+    if (mode == Prefs.mode) return;
+    Prefs.mode = mode;
+    Prefs.save();
+    notifyListeners();
+  }
+
+  void setAccent(String accent) {
+    if (accent == Prefs.accent) return;
+    Prefs.accent = accent;
     Prefs.save();
     notifyListeners();
   }

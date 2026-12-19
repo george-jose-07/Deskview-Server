@@ -23,6 +23,7 @@ dependencies:
   file_picker: ^11.0.3
 
   # --- helpers ---
+  flutter_animate: ^4.5.2
   ffi: ^2.2.0
   image: ^4.13.1
   http: ^1.7.0

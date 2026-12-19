@@ -38,8 +38,8 @@ Future<void> main(List<String> args) async {
   final display = PlatformDispatcher.instance.displays.first;
   final screenH = display.size.height / display.devicePixelRatio;
   final options = WindowOptions(
-    size: Size(660, (screenH - 90).clamp(620, 780).toDouble()),
-    minimumSize: const Size(620, 620),
+    size: Size(1120, (screenH - 90).clamp(640, 800).toDouble()),
+    minimumSize: const Size(720, 600),
     center: true,
     title: 'DeskView',
   );

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 Color _h(String s) => Color(int.parse('FF${s.substring(1)}', radix: 16));
 
-/// The phone app's colour themes (same values as ui_kit.PALETTES in the Python app).
+/// One resolved set of colours (a colour family in either its light or its dark form).
 class Pal extends ThemeExtension<Pal> {
   const Pal({
     required this.dark, required this.background, required this.panel, required this.line,
@@ -16,6 +16,7 @@ class Pal extends ThemeExtension<Pal> {
   Color get selected => Color.lerp(panel, accent, 0.22)!;
   Color get hover => Color.lerp(panel, line, 0.55)!;
   Color get accentHover => Color.lerp(accent, Colors.white, 0.14)!;
+  Color get accentSoft => Color.lerp(panel, accent, 0.16)!;
 
   Color kind(String k) => switch (k) {
         'good' => good, 'warn' => warn, 'bad' => bad, 'accent' => accent, _ => muted,
@@ -27,22 +28,54 @@ class Pal extends ThemeExtension<Pal> {
   Pal lerp(ThemeExtension<Pal>? other, double t) => other is Pal ? (t < 0.5 ? this : other) : this;
 }
 
-Pal _p(bool dark, String bg, String panel, String line, String text, String muted, String accent,
-        String good, String warn, String bad, String s1, String s2) =>
-    Pal(dark: dark, background: _h(bg), panel: _h(panel), line: _h(line), text: _h(text),
-        muted: _h(muted), accent: _h(accent), good: _h(good), warn: _h(warn), bad: _h(bad),
-        series1: _h(s1), series2: _h(s2));
+Pal _make(bool dark, String bg, String panel, String line, String text, String muted, String accent) => Pal(
+      dark: dark, background: _h(bg), panel: _h(panel), line: _h(line), text: _h(text),
+      muted: _h(muted), accent: _h(accent),
+      good: _h(dark ? '#63D3A0' : '#137A50'),
+      warn: _h(dark ? '#F2B544' : '#9A6200'),
+      bad: _h(dark ? '#F26B66' : '#C2352F'),
+      series1: _h(dark ? '#F2B544' : '#B26A00'), // upload / write
+      series2: _h(accent), //                       download / read
+    );
 
-final Map<String, Pal> palettes = {
-  'midnight': _p(true, '#181D27', '#1F2633', '#303949', '#E9EDF4', '#8C97AA', '#7AA7F7', '#63D3A0', '#F2B544', '#F26B66', '#F2B544', '#6FA8FF'),
-  'ocean': _p(true, '#0B2230', '#102D3F', '#1D4358', '#E4F4F8', '#88AEBD', '#3CC8E0', '#4FDBB5', '#FFC65C', '#FF7B72', '#3CC8E0', '#A7B8FF'),
-  'forest': _p(true, '#131F19', '#1A2A21', '#2B3F32', '#E8F1E9', '#93AB9A', '#86CF8E', '#86CF8E', '#E3BC5B', '#EE7B66', '#D9C76A', '#6CC5B0'),
-  'plum': _p(true, '#221A2C', '#2C2139', '#42334F', '#F2EAF6', '#AC99BA', '#C795F2', '#75D6B0', '#F4B862', '#FF7A8E', '#F29BC4', '#A9A0FF'),
-  'graphite': _p(true, '#191A1C', '#222427', '#35383C', '#ECEDEE', '#999DA3', '#C9CED6', '#8CC7A1', '#DDB46A', '#E5807A', '#D5D8DD', '#82A6C9'),
-  'light': _p(false, '#F3F5F8', '#FFFFFF', '#DDE2EA', '#17202E', '#5A6678', '#2F62C9', '#137A50', '#9A6200', '#C2352F', '#B26A00', '#2F62C9'),
+/// A colour family. [light] is its soft tinted form, [dark] its deep form.
+class AccentTheme {
+  const AccentTheme(this.title, this.light, this.dark);
+  final String title;
+  final Pal light, dark;
+  Pal of(bool isDark) => isDark ? dark : light;
+}
+
+/// "default" is plain white in light mode and plain black in dark mode.
+/// Every other family is tinted: light blue in light mode, deep blue in dark mode, and so on.
+final Map<String, AccentTheme> accentThemes = {
+  'default': AccentTheme('Default',
+      _make(false, '#FFFFFF', '#F5F6F8', '#E2E5EA', '#14171C', '#5B6470', '#2F62C9'),
+      _make(true, '#000000', '#111214', '#2A2D32', '#F2F3F5', '#959BA5', '#7AA7F7')),
+  'blue': AccentTheme('Blue',
+      _make(false, '#E3F0FF', '#F4F9FF', '#BFD8F5', '#0E2038', '#4C6584', '#1F6FEB'),
+      _make(true, '#0A1A33', '#10264A', '#1E3C6B', '#E6EFFC', '#8FA8CC', '#5B9BFF')),
+  'green': AccentTheme('Green',
+      _make(false, '#E2F5E8', '#F3FBF5', '#BCE0C6', '#0F2A18', '#4A6B56', '#178A4A'),
+      _make(true, '#0A1F14', '#102D1D', '#1E4630', '#E4F4EA', '#8DB59B', '#4CD085')),
+  'red': AccentTheme('Red',
+      _make(false, '#FDE7E7', '#FFF5F5', '#F2BDBD', '#331010', '#7A4A4A', '#D32F2F'),
+      _make(true, '#2A0B0B', '#3A1010', '#5C1E1E', '#FBE9E9', '#C99090', '#FF6B66')),
+  'purple': AccentTheme('Purple',
+      _make(false, '#F0E8FC', '#FAF6FF', '#D9C8F2', '#25103F', '#66527F', '#7B3FE4'),
+      _make(true, '#1C0F33', '#271546', '#3F2670', '#F0E9FB', '#AE9BD0', '#B38CFF')),
+  'orange': AccentTheme('Orange',
+      _make(false, '#FFEFDA', '#FFF8EE', '#F5D3A3', '#33200A', '#7A5C34', '#E56F00'),
+      _make(true, '#2B1706', '#3A200A', '#5A3511', '#FCEFE0', '#CBA27A', '#FFA14A')),
+  'teal': AccentTheme('Teal',
+      _make(false, '#DDF5F3', '#F0FBFA', '#B2E0DC', '#0B2B29', '#44706C', '#0E9488'),
+      _make(true, '#06221F', '#0B302C', '#14504A', '#DFF5F2', '#86B8B2', '#2FD6C6')),
+  'pink': AccentTheme('Pink',
+      _make(false, '#FDE8F2', '#FFF5FA', '#F3BFD8', '#3A1230', '#85506E', '#D6336C'),
+      _make(true, '#2B0C1D', '#3A1228', '#5C1F42', '#FBE8F1', '#CB93B1', '#FF73A8')),
 };
 
-Pal palFor(String name) => palettes[name] ?? palettes['midnight']!;
+Pal palFor(String accent, bool dark) => (accentThemes[accent] ?? accentThemes['default']!).of(dark);
 
 TextStyle displayStyle(double size, {Color? color}) =>
     TextStyle(fontFamily: 'BebasNeue', fontSize: size, color: color, height: 1.0);
@@ -84,6 +117,10 @@ ThemeData buildTheme(Pal p) {
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
     scrollbarTheme: ScrollbarThemeData(thumbColor: WidgetStatePropertyAll(p.line)),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(color: p.panel, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.line)),
+      textStyle: TextStyle(color: p.text, fontSize: 12),
+    ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: p.panel, contentTextStyle: TextStyle(color: p.text),
       behavior: SnackBarBehavior.floating,

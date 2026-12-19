@@ -40,7 +40,7 @@ class FirebaseService {
   static String? _deviceId;
   static String get deviceId {
     if (_deviceId != null) return _deviceId!;
-    final f = File(basePath('device_id.txt'));
+    final f = File(dataPath('device_id.txt'));
     if (f.existsSync()) {
       _deviceId = f.readAsStringSync().trim();
     } else {

@@ -6,16 +6,35 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import 'theme.dart' show accentThemes;
+
 /// Folder that holds DeskView.exe. device_id.txt, prefs.json, shared_folders.json,
 /// deskview.log and network_history.json live here, exactly like the Python app.
 final String baseDir = p.dirname(Platform.resolvedExecutable);
 String basePath(String name) => p.join(baseDir, name);
 
+/// Everything DeskView saves (settings, logs, history) lives in this folder next to the .exe.
+/// Files that older versions kept next to the .exe are moved in the first time.
+final Directory dataDir = _prepareDataDir();
+String dataPath(String name) => p.join(dataDir.path, name);
+
+Directory _prepareDataDir() {
+  final dir = Directory(p.join(baseDir, 'MonitorData'));
+  try {
+    dir.createSync(recursive: true);
+    for (final name in ['prefs.json', 'deskview.log', 'network_history.json', 'shared_folders.json', 'device_id.txt']) {
+      final old = File(basePath(name)), moved = File(p.join(dir.path, name));
+      if (old.existsSync() && !moved.existsSync()) old.renameSync(moved.path);
+    }
+  } catch (_) {}
+  return dir;
+}
+
 // ---------- activity log ----------
 
 class AppLog {
   static final ValueNotifier<List<String>> lines = ValueNotifier<List<String>>(const []);
-  static final File _file = File(basePath('deskview.log'));
+  static final File _file = File(dataPath('deskview.log'));
 
   static void init() {
     try {
@@ -45,29 +64,40 @@ class AppLog {
 /// Short helper used everywhere (the Python app's log()).
 void dlog(String message) => AppLog.add(message);
 
-// ---------- preferences (theme + reduced motion) ----------
+// ---------- preferences (light / dark mode, colour family, reduced motion) ----------
 
 class Prefs {
-  static const themes = ['auto', 'midnight', 'ocean', 'forest', 'plum', 'graphite', 'light'];
-  static const themeTitles = {
-    'auto': 'Auto', 'midnight': 'Midnight', 'ocean': 'Ocean', 'forest': 'Forest',
-    'plum': 'Plum', 'graphite': 'Graphite', 'light': 'Light',
-  };
-  static String theme = 'auto';
+  static const modes = ['light', 'dark', 'auto'];
+  static String mode = 'auto'; // light, dark, or auto (follows Windows)
+  static String accent = 'default'; // a key of accentThemes
   static bool reduceMotion = false;
-  static final File _file = File(basePath('prefs.json'));
+  static final File _file = File(dataPath('prefs.json'));
+
+  // Older versions saved one combined name such as "ocean". Keep those people's look.
+  static const _legacy = <String, (String, String)>{
+    'auto': ('auto', 'default'), 'midnight': ('dark', 'blue'), 'ocean': ('dark', 'teal'),
+    'forest': ('dark', 'green'), 'plum': ('dark', 'purple'), 'graphite': ('dark', 'default'),
+    'light': ('light', 'default'),
+  };
 
   static void load() {
     try {
       final saved = jsonDecode(_file.readAsStringSync()) as Map;
-      if (themes.contains(saved['theme'])) theme = saved['theme'] as String;
+      final m = saved['mode'], a = saved['accent'], old = saved['theme'];
+      if (m is String && modes.contains(m)) {
+        mode = m;
+      } else if (old is String && _legacy.containsKey(old)) {
+        mode = _legacy[old]!.$1;
+        accent = _legacy[old]!.$2;
+      }
+      if (a is String && accentThemes.containsKey(a)) accent = a;
       reduceMotion = saved['reduce_motion'] == true;
     } catch (_) {}
   }
 
   static void save() {
     try {
-      _file.writeAsStringSync(jsonEncode({'theme': theme, 'reduce_motion': reduceMotion}));
+      _file.writeAsStringSync(jsonEncode({'mode': mode, 'accent': accent, 'reduce_motion': reduceMotion}));
     } catch (_) {}
   }
 }

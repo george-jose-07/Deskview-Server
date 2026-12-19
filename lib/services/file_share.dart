@@ -12,7 +12,7 @@ import 'chan.dart';
 
 const _chunkSize = 16 * 1024;
 const _maxUploadBytes = 2 * 1024 * 1024 * 1024;
-final File _sharedFile = File(basePath('shared_folders.json'));
+final File _sharedFile = File(dataPath('shared_folders.json'));
 String get _defaultShare => p.join(Platform.environment['USERPROFILE'] ?? baseDir, 'DeskView Share');
 
 void saveSharedFolders(List<String> folders) =>
