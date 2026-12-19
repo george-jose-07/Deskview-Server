@@ -43,3 +43,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# DeskView data and secrets
+MonitorData/
+lib/firebase_options.dart
