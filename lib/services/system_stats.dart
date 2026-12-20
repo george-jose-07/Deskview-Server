@@ -271,7 +271,9 @@ class _ProcSampler {
     try {
       final out = await runPowerShell(_procScript, timeout: const Duration(seconds: 20));
       final now = nowSec();
-      final elapsed = at > 0 ? now - at : 0.0;
+      // after a long pause the old reading says nothing about "right now", so start over
+      final since = at > 0 ? now - at : 0.0;
+      final elapsed = since > 30 ? 0.0 : since;
       final ncpu = Platform.numberOfProcessors;
       final cpuBy = <String, double>{}, ramBy = <String, int>{};
       final nextPrev = <int, double>{};
@@ -353,6 +355,23 @@ class SystemStats {
 
   /// The top-programs list is refreshed in the background (at most every ~5 seconds).
   void refreshProcesses() => _procs.maybeRefresh();
+
+  /// Seconds since the top-programs list was last refreshed.
+  double get processesAge => _procs.at == 0 ? double.infinity : nowSec() - _procs.at;
+
+  /// Refreshes the top-programs list now and waits for it. Two calls a few seconds apart
+  /// give a real CPU reading (the first one only takes a starting point).
+  Future<void> refreshProcessesNow() async {
+    while (_procs.busy) {
+      await Future.delayed(const Duration(milliseconds: 200));
+    }
+    _procs.busy = true;
+    try {
+      await _procs._run();
+    } finally {
+      _procs.busy = false;
+    }
+  }
   List<Map<String, dynamic>> get topCpu => _procs.topCpu;
   List<Map<String, dynamic>> get topRam => _procs.topRam;
 

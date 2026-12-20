@@ -7,17 +7,62 @@ import '../core/app_core.dart';
 import '../core/theme.dart';
 
 class Panel extends StatelessWidget {
-  const Panel({super.key, required this.child, this.padding = 18});
+  const Panel({super.key, required this.child, this.padding = 18, this.edge});
   final Widget child;
   final double padding;
+  final Color? edge; // a coloured outline, for a panel that needs attention
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
     return Container(
       padding: EdgeInsets.all(padding),
-      decoration: BoxDecoration(color: p.panel, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.line)),
+      decoration: BoxDecoration(color: p.panel, borderRadius: BorderRadius.circular(14), border: Border.all(color: edge ?? p.line, width: edge == null ? 1 : 1.5)),
       child: child,
     );
+  }
+}
+
+/// A [Panel] you can click: the outline picks up the accent colour under the mouse or the keyboard focus.
+class TapPanel extends StatefulWidget {
+  const TapPanel({super.key, required this.child, required this.onTap, this.padding = 16, this.edge, this.tooltip});
+  final Widget child;
+  final VoidCallback onTap;
+  final double padding;
+  final Color? edge;
+  final String? tooltip;
+  @override
+  State<TapPanel> createState() => _TapPanelState();
+}
+
+class _TapPanelState extends State<TapPanel> {
+  bool _hover = false, _focus = false;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final lit = _hover || _focus;
+    final edge = widget.edge ?? (lit ? Color.lerp(p.line, p.accent, 0.7)! : p.line);
+    final card = Semantics(
+      button: true, label: widget.tooltip,
+      child: Material(
+        color: lit ? Color.lerp(p.panel, p.accent, 0.04)! : p.panel,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          onTap: widget.onTap,
+          borderRadius: BorderRadius.circular(14),
+          hoverColor: Colors.transparent,
+          onHover: (v) => setState(() => _hover = v),
+          onFocusChange: (v) => setState(() => _focus = v),
+          mouseCursor: SystemMouseCursors.click,
+          child: AnimatedContainer(
+            duration: motion(140),
+            padding: EdgeInsets.all(widget.padding),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: edge, width: widget.edge == null ? 1 : 1.5)),
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+    return widget.tooltip == null ? card : Tooltip(message: widget.tooltip!, waitDuration: const Duration(milliseconds: 700), child: card);
   }
 }
 
@@ -30,7 +75,7 @@ class DvButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(9));
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
     final size = Size(0, height);
     switch (kind) {
       case 'primary':
@@ -106,17 +151,21 @@ class FieldLabel extends StatelessWidget {
 }
 
 class DvChip extends StatelessWidget {
-  const DvChip(this.text, {super.key, this.kind = 'muted', this.small = false});
+  const DvChip(this.text, {super.key, this.kind = 'muted', this.small = false, this.dot = false});
   final String text, kind;
   final bool small;
+  final bool dot; // a small status light in front of the text
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
     final c = p.kind(kind);
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 11, vertical: small ? 3 : 4),
-      decoration: BoxDecoration(color: Color.lerp(p.panel, c, 0.18), borderRadius: BorderRadius.circular(12)),
-      child: Text(text, style: TextStyle(color: c, fontWeight: FontWeight.bold, fontSize: small ? 11 : 12)),
+      padding: EdgeInsets.symmetric(horizontal: 11, vertical: small ? 3 : 5),
+      decoration: BoxDecoration(color: Color.lerp(p.panel, c, 0.16), borderRadius: BorderRadius.circular(99)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (dot) ...[Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle, color: c)), const SizedBox(width: 7)],
+        Text(text, style: TextStyle(color: c, fontWeight: FontWeight.w700, fontSize: small ? 11 : 12)),
+      ]),
     );
   }
 }

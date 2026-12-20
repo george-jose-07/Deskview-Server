@@ -25,6 +25,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
+  // "--hidden" is passed by the Start with Windows entry: no window, only the tray icon
+  for (const auto& argument : command_line_arguments) {
+    if (argument == "--hidden") {
+      window.set_start_hidden(true);
+    }
+  }
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(L"deskview_server", origin, size)) {

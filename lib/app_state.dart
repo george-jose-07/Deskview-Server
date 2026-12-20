@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:launch_at_startup/launch_at_startup.dart';
 import 'package:path/path.dart' as p;
@@ -11,8 +12,10 @@ import 'package:window_manager/window_manager.dart';
 
 import 'core/app_core.dart';
 import 'core/theme.dart';
+import 'services/alert_engine.dart' show alertMetrics, alertNames;
 import 'services/file_share.dart';
 import 'services/firebase_service.dart';
+import 'services/live_monitor.dart';
 import 'services/server.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -26,6 +29,7 @@ enum NavPage { home, permission, network, profile, settings, about }
 class AppState extends ChangeNotifier with TrayListener, WindowListener {
   AppState({required this.canAutostart});
   final bool canAutostart;
+  bool get devBuild => !kReleaseMode; // running from `flutter run`, not the packaged DeskView.exe
   final ServerRunner runner = ServerRunner();
 
   Screen screen = Screen.splash; // first screen while the saved login is checked
@@ -41,6 +45,7 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
   String signupMsg = '';
   bool signupMsgError = false;
   bool viewOnly = false, viewLocked = false, autostart = false;
+  int settingsTab = 0; // which tab Settings opens on (0 Theme, 1 General, 2 Alerts, 3 Data, 4 Activity)
   String displayName = '';
   bool nameLoaded = false;
   List<String> folders = [];
@@ -55,6 +60,7 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
   bool _hintShown = false;
   StreamSubscription<List<DeviceInfo>>? _devSub;
   bool? _lastTrayRunning;
+  double _tipAt = 0;
 
   // ---------- startup ----------
   Future<void> init({required bool startHidden}) async {
@@ -63,6 +69,9 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
     windowManager.addListener(this);
     trayManager.addListener(this);
     folders = loadSharedFolders();
+    // watching starts with the app, not with the window: history, alerts and the tray tooltip need it
+    LiveMonitor.instance.addListener(_monitorChanged);
+    LiveMonitor.instance.start(visible: !startHidden);
     if (canAutostart) {
       launchAtStartup.setup(appName: 'DeskView', appPath: Platform.resolvedExecutable, args: ['--hidden']);
       try {
@@ -178,7 +187,7 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
         await _splashHold();
         screen = Screen.login;
         setLoginMsg('');
-        if (startHidden) windowManager.show(); // nobody is signed in: the user has to see this
+        if (startHidden) showWindow(); // nobody is signed in: the user has to see this
         return;
       }
       await fb.getIdToken(true); // rejected here when the password changed or the account was removed
@@ -193,7 +202,7 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
         await FirebaseAuth.instance.signOut();
         screen = Screen.login;
         setLoginMsg('');
-        windowManager.show();
+        showWindow();
       }
     } catch (e) {
       dlog('Could not restore the saved login: $e');
@@ -284,7 +293,7 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
     dlog('Signed out');
     screen = Screen.login;
     setLoginMsg(message, error: error);
-    windowManager.show();
+    showWindow();
   }
 
   Future<void> confirmSignOut() async {
@@ -427,7 +436,11 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
     notifyListeners();
   }
 
-  void openSettings() => navigate(NavPage.settings);
+  /// Opens Settings on a tab. (The tab is only read when the page opens.)
+  void openSettings({int tab = 0}) {
+    settingsTab = tab;
+    navigate(NavPage.settings);
+  }
 
   Future<void> _loadProfile() async {
     final u = user;
@@ -484,12 +497,27 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
   Future<void> setAutostart(bool wanted) async {
     try {
       wanted ? await launchAtStartup.enable() : await launchAtStartup.disable();
-      autostart = wanted;
-      dlog(wanted ? 'DeskView will start when you sign in to Windows' : 'DeskView will no longer start with Windows');
+      autostart = await launchAtStartup.isEnabled();
+      dlog(autostart
+          ? 'DeskView will start hidden in the tray when you sign in to Windows'
+          : 'DeskView will no longer start with Windows');
     } catch (e) {
       dlog('Could not change the startup setting: $e');
+      toast('Could not change the startup setting', 'bad');
     }
     notifyListeners();
+  }
+
+  /// Changes one or more settings, saves them and refreshes the screen.
+  void changePrefs(VoidCallback change) {
+    change();
+    Prefs.save();
+    notifyListeners();
+  }
+
+  Future<void> testNotification() async {
+    final ok = await LiveMonitor.instance.sendTestNotification();
+    toast(ok ? 'Notification sent' : "Windows didn't accept the notification", ok ? 'good' : 'bad');
   }
 
   void setMode(String mode) {
@@ -557,10 +585,28 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
       _lastTrayRunning = runner.running;
       trayManager.setIcon(runner.running ? 'assets/deskview.ico' : 'assets/deskview_off.ico');
     }
-    trayManager.setToolTip('DeskView - ${runner.status}');
+    _tipAt = nowSec();
+    trayManager.setToolTip(_trayTip());
+  }
+
+  /// "DeskView - Running", then the live numbers, then which readings are over their limit.
+  String _trayTip() {
+    final m = LiveMonitor.instance;
+    final lines = ['DeskView - ${runner.status}'];
+    if (m.ready) {
+      lines.add('CPU ${m.cpu.round()}%   Memory ${m.ram.round()}%${m.hasGpu ? '   GPU ${m.gpu.round()}%' : ''}');
+      if (m.alerting.isNotEmpty) lines.add('Above limit: ${[for (final k in alertMetrics) if (m.alerting.contains(k)) alertNames[k]].join(', ')}');
+    }
+    return lines.join('\n');
+  }
+
+  // the monitor ticks every second or every five seconds; the tray tooltip only needs to follow slowly
+  void _monitorChanged() {
+    if (nowSec() - _tipAt >= 5) _updateTray();
   }
 
   Future<void> showWindow() async {
+    LiveMonitor.instance.setWindowVisible(true);
     await windowManager.show();
     await windowManager.focus();
     refreshDevices();
@@ -577,7 +623,13 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
   }
 
   @override
+  void onWindowMinimize() => LiveMonitor.instance.setWindowVisible(false);
+  @override
+  void onWindowRestore() => LiveMonitor.instance.setWindowVisible(true);
+
+  @override
   void onWindowClose() async {
+    LiveMonitor.instance.setWindowVisible(false);
     await windowManager.hide();
     if (!_hintShown) {
       _hintShown = true;

@@ -64,13 +64,26 @@ class AppLog {
 /// Short helper used everywhere (the Python app's log()).
 void dlog(String message) => AppLog.add(message);
 
-// ---------- preferences (light / dark mode, colour family, reduced motion) ----------
+// ---------- preferences (look, alert limits, history and clean-up) ----------
 
 class Prefs {
   static const modes = ['light', 'dark', 'auto'];
   static String mode = 'auto'; // light, dark, or auto (follows Windows)
   static String accent = 'default'; // a key of accentThemes
   static bool reduceMotion = false;
+
+  // alerts: a limit is a percentage (50 to 99). Each one can be switched off on its own.
+  static const minLimit = 50, maxLimit = 99;
+  static int cpuLimit = 90, gpuLimit = 90, ramLimit = 90;
+  static bool cpuAlert = true, gpuAlert = true, ramAlert = true;
+  static bool alertNotify = true; // false: alerts are only saved to alert.csv, no Windows notification
+
+  // history in MonitorData/usage-YYYY-MM.csv
+  static bool recordHistory = true;
+  static bool cleanupAuto = false;
+  static int cleanupMonths = 3;
+  static const cleanupChoices = [1, 3, 6, 12];
+
   static final File _file = File(dataPath('prefs.json'));
 
   // Older versions saved one combined name such as "ocean". Keep those people's look.
@@ -79,6 +92,8 @@ class Prefs {
     'forest': ('dark', 'green'), 'plum': ('dark', 'purple'), 'graphite': ('dark', 'default'),
     'light': ('light', 'default'),
   };
+
+  static int _limit(Object? v, int fallback) => v is num ? v.round().clamp(minLimit, maxLimit).toInt() : fallback;
 
   static void load() {
     try {
@@ -92,14 +107,35 @@ class Prefs {
       }
       if (a is String && accentThemes.containsKey(a)) accent = a;
       reduceMotion = saved['reduce_motion'] == true;
+
+      cpuLimit = _limit(saved['cpu_limit'], 90);
+      gpuLimit = _limit(saved['gpu_limit'], 90);
+      ramLimit = _limit(saved['ram_limit'], 90);
+      cpuAlert = saved['cpu_alert'] != false;
+      gpuAlert = saved['gpu_alert'] != false;
+      ramAlert = saved['ram_alert'] != false;
+      alertNotify = saved['alert_notify'] != false;
+      recordHistory = saved['record_history'] != false;
+      cleanupAuto = saved['cleanup_auto'] == true;
+      final months = saved['cleanup_months'];
+      if (months is int && cleanupChoices.contains(months)) cleanupMonths = months;
     } catch (_) {}
   }
 
   static void save() {
     try {
-      _file.writeAsStringSync(jsonEncode({'mode': mode, 'accent': accent, 'reduce_motion': reduceMotion}));
+      _file.writeAsStringSync(jsonEncode({
+        'mode': mode, 'accent': accent, 'reduce_motion': reduceMotion,
+        'cpu_limit': cpuLimit, 'gpu_limit': gpuLimit, 'ram_limit': ramLimit,
+        'cpu_alert': cpuAlert, 'gpu_alert': gpuAlert, 'ram_alert': ramAlert,
+        'alert_notify': alertNotify,
+        'record_history': recordHistory, 'cleanup_auto': cleanupAuto, 'cleanup_months': cleanupMonths,
+      }));
     } catch (_) {}
   }
+
+  static int limitOf(String metric) => switch (metric) { 'cpu' => cpuLimit, 'gpu' => gpuLimit, _ => ramLimit };
+  static bool alertOn(String metric) => switch (metric) { 'cpu' => cpuAlert, 'gpu' => gpuAlert, _ => ramAlert };
 }
 
 Duration motion(int ms) => Prefs.reduceMotion ? Duration.zero : Duration(milliseconds: ms);

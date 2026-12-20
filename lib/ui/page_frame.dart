@@ -5,12 +5,13 @@ import 'fx.dart';
 
 /// Title bar + body used by every page next to the side panel.
 class PageFrame extends StatelessWidget {
-  const PageFrame({super.key, required this.title, this.subtitle, this.trailing, required this.child, this.scroll = true});
+  const PageFrame({super.key, required this.title, this.subtitle, this.trailing, required this.child, this.scroll = true, this.onBack});
   final String title;
   final String? subtitle;
   final Widget? trailing;
   final Widget child;
   final bool scroll; // false when the body brings its own scrolling (tabs)
+  final VoidCallback? onBack; // shows a back button in front of the title
 
   @override
   Widget build(BuildContext context) {
@@ -19,6 +20,15 @@ class PageFrame extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(28, 22, 28, 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          if (onBack != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 12, bottom: 2),
+              child: IconButton.outlined(
+                tooltip: 'Back to Home', onPressed: onBack,
+                icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                style: IconButton.styleFrom(side: BorderSide(color: p.line), foregroundColor: p.text),
+              ),
+            ),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, style: displayStyle(40, color: p.text)).enter(dy: 0.15),
@@ -59,7 +69,7 @@ class CardGrid extends StatelessWidget {
         final cols = c.maxWidth >= wideAt ? wide : (c.maxWidth >= midAt ? mid : 1);
         const gap = 14.0;
         final w = (c.maxWidth - gap * (cols - 1)) / cols;
-        return Wrap(spacing: gap, runSpacing: gap, children: [for (var i = 0; i < children.length; i++) SizedBox(width: w, child: children[i].enter(delay: 60 * i))]);
+        return Wrap(spacing: gap, runSpacing: gap, children: [for (final child in children) SizedBox(width: w, child: child)]);
       });
 }
 
