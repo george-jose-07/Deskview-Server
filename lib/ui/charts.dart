@@ -26,9 +26,9 @@ class LineGraph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-        height: height ?? double.infinity, width: double.infinity,
-        child: CustomPaint(painter: _GraphPainter(series, maxY, minTop, label, history, context.pal, limit)),
-      );
+    height: height ?? double.infinity, width: double.infinity,
+    child: CustomPaint(painter: _GraphPainter(series, maxY, minTop, label, history, context.pal, limit)),
+  );
 }
 
 class _GraphPainter extends CustomPainter {
@@ -132,65 +132,98 @@ class _GraphPainter extends CustomPainter {
   bool shouldRepaint(_GraphPainter o) => true;
 }
 
-/// A thin horizontal bar. Colour follows the value (green, amber, red) unless [color] is given.
+/// The look of a [UsageBar]: a row of small segments that light up from the left.
+enum UsageBarStyle { squares, dots, blocks, pills, ticks }
+
+/// A segmented bar. The lit segments fade from a dim tone up to the full colour at the end of the fill,
+/// and the unlit ones stay dim. Colour follows the value (green, amber, red) unless [color] is given.
+/// [style] picks the segment shape; leave it out to use [defaultStyle].
 class UsageBar extends StatelessWidget {
-  const UsageBar(this.value, {super.key, this.height = 8, this.color});
+  const UsageBar(this.value, {super.key, this.height = 8, this.color, this.style});
   final double value, height;
   final Color? color;
+  final UsageBarStyle? style;
+
+  /// The shape every bar uses unless it is given its own [style]. Change this one line to restyle the whole app.
+  static UsageBarStyle defaultStyle = UsageBarStyle.pills;
+
+  /// Tall shapes need some room to read as blocks, pills or ticks, so they never get thinner than this.
+  static double _minHeight(UsageBarStyle s) => switch (s) {
+    UsageBarStyle.squares || UsageBarStyle.dots => 8,
+    _ => 12,
+  };
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
     final v = value.clamp(0.0, 100.0).toDouble();
     final c = color ?? (v < 60 ? p.good : (v < 85 ? p.warn : p.bad));
+    final st = style ?? defaultStyle;
+    final h = math.max(height, _minHeight(st));
 
-    const bw = 1.0; // border width
-    final r = height / 2;
-    final innerR = (r - bw).clamp(0.0, r).toDouble();
-
-    return TweenAnimationBuilder<Color?>(
-      tween: ColorTween(end: c),
-      duration: motion(400),
-      curve: Curves.easeOut,
-      builder: (_, animColor, __) {
-        final fc = animColor ?? c;
-        return SizedBox(
-          width: double.infinity, // full-width track, no matter the parent
-          height: height,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: p.line, // visible empty track
-              borderRadius: BorderRadius.circular(r),
-              border: Border.all(color: fc.withAlpha(110), width: bw),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(innerR),
-              child: Align(
-                alignment: Alignment.centerLeft, // anchor to the left
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween<double>(end: v / 100),
-                  duration: motion(400),
-                  curve: Curves.easeOutCubic,
-                  builder: (_, f, __) => FractionallySizedBox(
-                    widthFactor: f,
-                    heightFactor: 1,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(innerR),
-                        gradient: LinearGradient(
-                          colors: [fc.withAlpha(170), fc],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+    return Semantics(
+      label: 'Usage',
+      value: '${v.round()}%',
+      child: TweenAnimationBuilder<Color?>(
+        tween: ColorTween(end: c),
+        duration: motion(400),
+        curve: Curves.easeOut,
+        builder: (_, animColor, __) => TweenAnimationBuilder<double>(
+          tween: Tween<double>(end: v / 100),
+          duration: motion(400),
+          curve: Curves.easeOutCubic,
+          builder: (_, f, __) => SizedBox(
+            width: double.infinity, // full-width track, no matter the parent
+            height: h,
+            child: CustomPaint(painter: _SegmentPainter(st, f, animColor ?? c, p.line)),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
+}
+
+class _SegmentPainter extends CustomPainter {
+  _SegmentPainter(this.style, this.fill, this.color, this.track);
+  final UsageBarStyle style;
+  final double fill; // 0 to 1
+  final Color color, track;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = size.height;
+    final (double w, double gap) = switch (style) {
+      UsageBarStyle.squares || UsageBarStyle.dots => (h, h * 0.55),
+      UsageBarStyle.blocks || UsageBarStyle.pills => (h * 0.34, h * 0.17),
+      UsageBarStyle.ticks => (math.max(2.0, h * 0.12), h * 0.5),
+    };
+    final radius = switch (style) {
+      UsageBarStyle.squares => math.min(2.0, w * 0.25),
+      UsageBarStyle.dots || UsageBarStyle.pills => w / 2,
+      UsageBarStyle.blocks || UsageBarStyle.ticks => 1.0,
+    };
+
+    final n = math.max(6, ((size.width + gap) / (w + gap)).floor());
+    final step = n > 1 ? (size.width - w) / (n - 1) : 0.0; // spreads the segments over the full width
+    final lit = fill * n; // how many segments are lit, the last one possibly part way
+    final paint = Paint()..isAntiAlias = true;
+
+    for (var i = 0; i < n; i++) {
+      final along = n > 1 ? i / (n - 1) : 0.0;
+      final off = Color.lerp(track, color, 0.10 + 0.14 * along)!; // dim, a touch lighter towards the right
+      final ramp = lit <= 1 ? 1.0 : (i / (lit - 1)).clamp(0.0, 1.0).toDouble();
+      final on = Color.lerp(track, color, 0.35 + 0.65 * ramp)!; // dim at the left, full colour at the end of the fill
+      final amount = (lit - i).clamp(0.0, 1.0).toDouble();
+      paint.color = Color.lerp(off, on, amount)!;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(i * step, 0, w, h), Radius.circular(radius)),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SegmentPainter o) => o.style != style || o.fill != fill || o.color != color || o.track != track;
 }
 
 /// A coloured dot with a label, for graph legends.
@@ -200,10 +233,10 @@ class LegendDot extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(width: 9, height: 9, decoration: BoxDecoration(shape: BoxShape.circle, color: color)),
-        const SizedBox(width: 6),
-        Text(text, style: TextStyle(fontSize: 12, color: context.pal.muted)),
-      ]);
+    Container(width: 9, height: 9, decoration: BoxDecoration(shape: BoxShape.circle, color: color)),
+    const SizedBox(width: 6),
+    Text(text, style: TextStyle(fontSize: 12, color: context.pal.muted)),
+  ]);
 }
 
 

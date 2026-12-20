@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 
 import '../core/app_core.dart';
@@ -124,6 +126,94 @@ class TileHeader extends StatelessWidget {
   }
 }
 
+/// What every card sits on. Solid by default. With frosted glass on ([Prefs.glass]) the colour turns
+/// see-through and everything behind the card is blurred, which is why [GlassBackdrop] sits behind the pages.
+/// [clip] rounds the corners of the content when the card is solid (glass always clips).
+class Surface extends StatelessWidget {
+  const Surface({
+    super.key, required this.color, required this.child, this.edge, this.edgeWidth = 1, this.radius = Dv.radius,
+    this.shadow = const [], this.duration = Duration.zero, this.curve = Curves.linear, this.clip = false,
+  });
+  final Color color;
+  final Color? edge; // null: the normal outline
+  final double edgeWidth, radius;
+  final List<BoxShadow> shadow;
+  final Duration duration;
+  final Curve curve;
+  final bool clip;
+  final Widget child;
+
+  static const double blur = 28;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final glass = Prefs.glass;
+    final inner = BorderRadius.circular(radius - edgeWidth > 0 ? radius - edgeWidth : 0.0);
+    Widget body = child;
+    if (glass) {
+      body = ClipRRect(
+        borderRadius: inner,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+          child: AnimatedContainer(
+            duration: duration, curve: curve, color: p.glassOf(color),
+            // a faint light sheen from the top-left corner, like light catching the glass
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft, end: Alignment.bottomRight,
+                  colors: [Color(p.dark ? 0x17FFFFFF : 0x73FFFFFF), const Color(0x00FFFFFF)],
+                  stops: const [0, 0.6],
+                ),
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      );
+    } else if (clip) {
+      body = ClipRRect(borderRadius: inner, child: child);
+    }
+    return AnimatedContainer(
+      duration: duration, curve: curve,
+      decoration: BoxDecoration(
+        color: glass ? null : color,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: edge ?? (glass ? p.glassEdge : p.line), width: edgeWidth),
+        boxShadow: shadow,
+      ),
+      child: body,
+    );
+  }
+}
+
+/// Soft pools of the accent colour behind every page, so frosted cards have something to blur.
+/// Only shown when [Prefs.glass] is on.
+class GlassBackdrop extends StatelessWidget {
+  const GlassBackdrop({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final a = p.dark ? 0.34 : 0.30;
+    Widget glow(Alignment at, double radius, Color c) => Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(gradient: RadialGradient(center: at, radius: radius, colors: [c, c.withValues(alpha: 0)])),
+          ),
+        );
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: Stack(fit: StackFit.expand, children: [
+          glow(const Alignment(-0.9, -0.85), 0.95, p.accent.withValues(alpha: a)),
+          glow(const Alignment(1.0, -0.25), 0.8, Color.lerp(p.accent, p.series1, 0.55)!.withValues(alpha: a * 0.7)),
+          glow(const Alignment(0.25, 1.05), 0.95, p.accent.withValues(alpha: a * 0.8)),
+        ]),
+      ),
+    );
+  }
+}
+
 /// The card every page is made of. One radius, one border, one padding.
 /// With [wrap] false (the default) it fills the grid cell it is put in and the body takes the rest of its height.
 /// With [wrap] true it is only as tall as its content, for use inside a scrolling column.
@@ -146,21 +236,20 @@ class Tile extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     final body = wrap ? child : Expanded(child: child);
-    return AnimatedContainer(
+    return Surface(
       duration: motion(200),
-      padding: EdgeInsets.all(pad),
-      decoration: BoxDecoration(
-        color: color ?? p.panel,
-        borderRadius: BorderRadius.circular(Dv.radius),
-        border: Border.all(color: edge ?? p.line, width: edge == null ? 1 : 1.5),
-      ),
-      child: Column(
-        mainAxisSize: wrap ? MainAxisSize.min : MainAxisSize.max,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (_hasHeader) ...[TileHeader(icon: icon, title: title!, trailing: trailing, color: iconColor), const SizedBox(height: 10)],
-          body,
-        ],
+      color: color ?? p.panel,
+      edge: edge, edgeWidth: edge == null ? 1 : 1.5,
+      child: Padding(
+        padding: EdgeInsets.all(pad),
+        child: Column(
+          mainAxisSize: wrap ? MainAxisSize.min : MainAxisSize.max,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_hasHeader) ...[TileHeader(icon: icon, title: title!, trailing: trailing, color: iconColor), const SizedBox(height: 10)],
+            body,
+          ],
+        ),
       ),
     );
   }
@@ -192,15 +281,13 @@ class _TapTileState extends State<TapTile> {
   Widget build(BuildContext context) {
     final p = context.pal;
     final lit = _hover || _focus;
-    final edge = widget.edge ?? (lit ? Color.lerp(p.line, p.accent, 0.75)! : p.line);
-    Widget card = AnimatedContainer(
+    final rest = Prefs.glass ? p.glassEdge : p.line;
+    final edge = widget.edge ?? (lit ? Color.lerp(rest, p.accent, 0.75)! : rest);
+    Widget card = Surface(
       duration: motion(180), curve: Curves.easeOut,
-      decoration: BoxDecoration(
-        color: lit ? Color.lerp(p.panel, p.accent, 0.035) : p.panel,
-        borderRadius: BorderRadius.circular(Dv.radius),
-        border: Border.all(color: edge, width: widget.edge == null ? 1 : 1.5),
-        boxShadow: lit ? [BoxShadow(color: p.accent.withValues(alpha: p.dark ? 0.16 : 0.14), blurRadius: 16, offset: const Offset(0, 4))] : const [],
-      ),
+      color: lit ? Color.lerp(p.panel, p.accent, 0.035)! : p.panel,
+      edge: edge, edgeWidth: widget.edge == null ? 1 : 1.5,
+      shadow: lit ? [BoxShadow(color: p.accent.withValues(alpha: p.dark ? 0.16 : 0.14), blurRadius: 16, offset: const Offset(0, 4))] : const [],
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(

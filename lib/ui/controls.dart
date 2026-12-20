@@ -68,9 +68,8 @@ class SettingsGroup extends StatelessWidget {
           )
         else
           const SizedBox(height: 6),
-        Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(color: p.panel, borderRadius: BorderRadius.circular(Dv.radius), border: Border.all(color: p.line)),
+        Surface(
+          color: p.panel, clip: true,
           child: Column(children: [
             for (var i = 0; i < children.length; i++) ...[
               if (i > 0) Divider(height: 1, thickness: 1, color: p.line),

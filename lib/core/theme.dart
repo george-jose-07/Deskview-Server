@@ -37,6 +37,12 @@ class Pal extends ThemeExtension<Pal> {
   Color get accentSoft => Color.lerp(panel, accent, 0.16)!;
   Color get raised => Color.lerp(panel, text, dark ? 0.05 : 0.025)!;
 
+  /// [c] as frosted glass: see-through enough to show the blurred backdrop, solid enough to keep text readable.
+  Color glassOf(Color c) => c.withValues(alpha: dark ? 0.55 : 0.60);
+
+  /// The thin bright edge of a glass card.
+  Color get glassEdge => dark ? const Color(0x2EFFFFFF) : Color.lerp(line, Colors.white, 0.35)!;
+
   /// [c] mixed into the panel colour: a quiet tint for icon boxes, chips and badges.
   Color tint(Color c, [double t = 0.14]) => Color.lerp(panel, c, t)!;
 
@@ -60,7 +66,11 @@ Pal _make(bool dark, String bg, String panel, String line, String text, String m
       series2: _h(accent), //                       download / read
     );
 
-/// A colour family. [light] is its soft tinted form, [dark] its deep form.
+/// Dark mode is the same for every colour family: a black background with neutral panels, borders and text.
+/// The family only supplies [accent] (selected items, buttons, links, graphs, focus rings).
+Pal _dark(String accent) => _make(true, '#000000', '#111214', '#2A2D32', '#F2F3F5', '#959BA5', accent);
+
+/// A colour family. [light] is its soft tinted form, [dark] is black with the family colour as its accent.
 class AccentTheme {
   const AccentTheme(this.title, this.light, this.dark);
   final String title;
@@ -69,32 +79,33 @@ class AccentTheme {
 }
 
 /// "default" is plain white in light mode and plain black in dark mode.
-/// Every other family is tinted: light blue in light mode, deep blue in dark mode, and so on.
+/// Every other family is tinted in light mode (light blue, light green, ...) and black in dark mode,
+/// where only its accent colour (blue, green, ...) shows.
 final Map<String, AccentTheme> accentThemes = {
   'default': AccentTheme('Default',
       _make(false, '#FFFFFF', '#F5F6F8', '#E2E5EA', '#14171C', '#5B6470', '#2F62C9'),
-      _make(true, '#000000', '#111214', '#2A2D32', '#F2F3F5', '#959BA5', '#7AA7F7')),
+      _dark('#7AA7F7')),
   'blue': AccentTheme('Blue',
       _make(false, '#E3F0FF', '#F4F9FF', '#BFD8F5', '#0E2038', '#4C6584', '#1F6FEB'),
-      _make(true, '#0A1A33', '#10264A', '#1E3C6B', '#E6EFFC', '#8FA8CC', '#5B9BFF')),
+      _dark('#5B9BFF')),
   'green': AccentTheme('Green',
       _make(false, '#E2F5E8', '#F3FBF5', '#BCE0C6', '#0F2A18', '#4A6B56', '#178A4A'),
-      _make(true, '#0A1F14', '#102D1D', '#1E4630', '#E4F4EA', '#8DB59B', '#4CD085')),
+      _dark('#4CD085')),
   'red': AccentTheme('Red',
       _make(false, '#FDE7E7', '#FFF5F5', '#F2BDBD', '#331010', '#7A4A4A', '#D32F2F'),
-      _make(true, '#2A0B0B', '#3A1010', '#5C1E1E', '#FBE9E9', '#C99090', '#FF6B66')),
+      _dark('#FF6B66')),
   'purple': AccentTheme('Purple',
       _make(false, '#F0E8FC', '#FAF6FF', '#D9C8F2', '#25103F', '#66527F', '#7B3FE4'),
-      _make(true, '#1C0F33', '#271546', '#3F2670', '#F0E9FB', '#AE9BD0', '#B38CFF')),
+      _dark('#B38CFF')),
   'orange': AccentTheme('Orange',
       _make(false, '#FFEFDA', '#FFF8EE', '#F5D3A3', '#33200A', '#7A5C34', '#E56F00'),
-      _make(true, '#2B1706', '#3A200A', '#5A3511', '#FCEFE0', '#CBA27A', '#FFA14A')),
+      _dark('#FFA14A')),
   'teal': AccentTheme('Teal',
       _make(false, '#DDF5F3', '#F0FBFA', '#B2E0DC', '#0B2B29', '#44706C', '#0E9488'),
-      _make(true, '#06221F', '#0B302C', '#14504A', '#DFF5F2', '#86B8B2', '#2FD6C6')),
+      _dark('#2FD6C6')),
   'pink': AccentTheme('Pink',
       _make(false, '#FDE8F2', '#FFF5FA', '#F3BFD8', '#3A1230', '#85506E', '#D6336C'),
-      _make(true, '#2B0C1D', '#3A1228', '#5C1F42', '#FBE8F1', '#CB93B1', '#FF73A8')),
+      _dark('#FF73A8')),
 };
 
 Pal palFor(String accent, bool dark) => (accentThemes[accent] ?? accentThemes['default']!).of(dark);

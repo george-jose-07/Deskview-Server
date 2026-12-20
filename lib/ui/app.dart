@@ -4,6 +4,7 @@ import 'package:window_manager/window_manager.dart';
 import '../app_state.dart';
 import '../core/app_core.dart';
 import '../core/theme.dart';
+import 'bento.dart' show GlassBackdrop;
 import 'login_screens.dart';
 import 'shell.dart';
 import 'splash_screen.dart';
@@ -52,7 +53,9 @@ class _DeskViewAppState extends State<DeskViewApp> with WidgetsBindingObserver {
           scaffoldMessengerKey: messengerKey,
           theme: buildTheme(pal),
           home: Scaffold(
-            body: AnimatedSwitcher(
+            body: Stack(fit: StackFit.expand, children: [
+              if (Prefs.glass) const GlassBackdrop(),
+              AnimatedSwitcher(
               duration: motion(320),
               switchInCurve: Curves.easeOutCubic,
               transitionBuilder: (child, animation) => FadeTransition(
@@ -69,6 +72,7 @@ class _DeskViewAppState extends State<DeskViewApp> with WidgetsBindingObserver {
                 },
               ),
             ),
+            ]),
           ),
         );
       },

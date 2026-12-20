@@ -140,7 +140,7 @@ class _ThemeTab extends StatelessWidget {
         BentoTile(
           Tile(
             icon: Icons.palette_rounded, title: 'Colour',
-            trailing: Text('Soft in light mode, deep in dark mode', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.muted)),
+            trailing: Text('Soft in light mode, black with this accent in dark mode', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.muted)),
             child: LayoutBuilder(builder: (context, box) {
               const gap = 10.0;
               final cols = box.maxWidth >= 380 ? 4 : 2;
@@ -157,12 +157,23 @@ class _ThemeTab extends StatelessWidget {
           Tile(
             child: Center(
               child: SwitchRow(
+                title: 'Frosted glass', note: 'Cards turn see-through and blur the colour behind them. Turn off for solid cards.',
+                value: Prefs.glass, onChanged: (v) => app.changePrefs(() => Prefs.glass = v),
+              ),
+            ),
+          ),
+          w: 6, rows: 1,
+        ),
+        BentoTile(
+          Tile(
+            child: Center(
+              child: SwitchRow(
                 title: 'Reduce motion', note: 'Turns off the sliding, sweeping, counting and fading animations.',
                 value: Prefs.reduceMotion, onChanged: app.setReduceMotion,
               ),
             ),
           ),
-          w: 12, rows: 1,
+          w: 6, rows: 1,
         ),
       ]),
     );

@@ -262,7 +262,10 @@ class _ProcSampler {
   bool busy = false;
 
   void maybeRefresh() {
-    if (busy || nowSec() - at < 4.5) return;
+    // The CPU list needs two readings. While it is still empty, take the second one after ~1.5 s
+    // instead of 4.5 s so "Busiest programs" fills in quickly after start-up.
+    final wait = topCpu.isEmpty ? 1.5 : 4.5;
+    if (busy || nowSec() - at < wait) return;
     busy = true;
     _run().whenComplete(() => busy = false);
   }

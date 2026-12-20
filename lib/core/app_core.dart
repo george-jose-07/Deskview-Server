@@ -71,6 +71,7 @@ class Prefs {
   static String mode = 'auto'; // light, dark, or auto (follows Windows)
   static String accent = 'default'; // a key of accentThemes
   static bool reduceMotion = false;
+  static bool glass = true; // frosted glass cards: translucent, blurring the colour behind them
 
   // alerts: a limit is a percentage (50 to 99). Each one can be switched off on its own.
   static const minLimit = 50, maxLimit = 99;
@@ -107,6 +108,7 @@ class Prefs {
       }
       if (a is String && accentThemes.containsKey(a)) accent = a;
       reduceMotion = saved['reduce_motion'] == true;
+      glass = saved['glass'] != false;
 
       cpuLimit = _limit(saved['cpu_limit'], 90);
       gpuLimit = _limit(saved['gpu_limit'], 90);
@@ -125,7 +127,7 @@ class Prefs {
   static void save() {
     try {
       _file.writeAsStringSync(jsonEncode({
-        'mode': mode, 'accent': accent, 'reduce_motion': reduceMotion,
+        'mode': mode, 'accent': accent, 'reduce_motion': reduceMotion, 'glass': glass,
         'cpu_limit': cpuLimit, 'gpu_limit': gpuLimit, 'ram_limit': ramLimit,
         'cpu_alert': cpuAlert, 'gpu_alert': gpuAlert, 'ram_alert': ramAlert,
         'alert_notify': alertNotify,

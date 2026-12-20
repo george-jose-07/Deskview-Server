@@ -5,6 +5,7 @@ import '../app_state.dart';
 import '../core/app_core.dart';
 import '../core/theme.dart';
 import 'about_page.dart';
+import 'bento.dart' show Surface;
 import 'home_page.dart';
 import 'motion.dart';
 import 'network_page.dart';
@@ -136,11 +137,9 @@ class _Sidebar extends StatelessWidget {
       duration: motion(280), curve: Curves.easeOutCubic,
       width: (slim ? _slimCard : _wideCard) + 12,
       padding: const EdgeInsets.fromLTRB(12, 12, 0, 12),
-      child: Container(
-        decoration: BoxDecoration(
-          color: p.panel, borderRadius: BorderRadius.circular(22), border: Border.all(color: p.line),
-          boxShadow: [BoxShadow(color: Color(p.dark ? 0x59000000 : 0x14000000), blurRadius: 24, offset: const Offset(0, 8))],
-        ),
+      child: Surface(
+        color: p.panel, radius: 22,
+        shadow: Prefs.glass ? const [] : [BoxShadow(color: Color(p.dark ? 0x59000000 : 0x14000000), blurRadius: 24, offset: const Offset(0, 8))],
         child: ClipRRect(
           borderRadius: BorderRadius.circular(21),
           child: Padding(
