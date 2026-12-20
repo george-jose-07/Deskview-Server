@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../core/theme.dart';
 import 'login_screens.dart' show months;
+import 'bento.dart';
 import 'page_frame.dart';
 import 'widgets.dart';
 
@@ -64,17 +65,6 @@ class _ProfilePageState extends State<ProfilePage> {
     app.saveProfile(name, dob!);
   }
 
-  Widget _drop(String hint, int? value, List<int> items, ValueChanged<int?> on, double w, {String Function(int)? label}) => SizedBox(
-        width: w,
-        child: DropdownButtonFormField<int>(
-          value: value, isExpanded: true, hint: Text(hint), menuMaxHeight: 320,
-          items: [for (final i in items) DropdownMenuItem(value: i, child: Text(label != null ? label(i) : '$i'))],
-          onChanged: on,
-        ),
-      );
-
-  Widget _divider(Pal p) => Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Divider(height: 1, color: p.line));
-
   @override
   Widget build(BuildContext context) {
     final p = context.pal, app = widget.app;
@@ -83,89 +73,112 @@ class _ProfilePageState extends State<ProfilePage> {
     return PageFrame(
       title: 'Profile',
       subtitle: 'Your DeskView account.',
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720),
-        child: Column(children: [
-          Panel(
-            padding: 20,
+      child: Bento([
+        // who you are
+        BentoTile(
+          Tile(
             child: Row(children: [
-              Avatar(shownName, size: 64),
-              const SizedBox(width: 18),
+              Avatar(shownName, size: 68),
+              const SizedBox(width: 20),
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(shownName, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(shownName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 19)),
                   const SizedBox(height: 2),
-                  Text(app.user?.email ?? '', style: TextStyle(color: p.muted)),
+                  Text(app.user?.email ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted)),
                   const SizedBox(height: 8),
-                  Wrap(spacing: 8, runSpacing: 6, children: [
-                    DvChip(app.displayName.isEmpty ? 'This laptop' : app.displayName, kind: 'accent', small: true),
-                    DvChip(app.access ? 'Remote access on' : 'Remote access off', kind: app.access ? 'good' : 'muted', small: true),
-                  ]),
+                  SizedBox(
+                    height: 22,
+                    child: Row(children: [
+                      Flexible(child: DvChip(app.displayName.isEmpty ? 'This laptop' : app.displayName, kind: 'accent', small: true, icon: Icons.laptop_windows_rounded)),
+                      const SizedBox(width: 8),
+                      DvChip(app.access ? 'Remote access on' : 'Remote access off', kind: app.access ? 'good' : 'muted', small: true, dot: true),
+                    ]),
+                  ),
                 ]),
               ),
             ]),
           ),
-          const SizedBox(height: 14),
-          Panel(
-            padding: 22,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const FieldLabel('Full name', top: 0),
-              Loadable(
-                loading: app.profileLoading,
-                skeleton: const Skeleton(double.infinity, 50, radius: 10),
-                child: TextField(controller: nameCtl),
-              ),
-              const FieldLabel('Email', top: 12),
-              Text(app.user?.email ?? ''),
-              const FieldLabel('Date of birth', top: 12),
-              Loadable(
-                loading: app.profileLoading,
-                skeleton: const Row(children: [
-                  Skeleton(80, 50, radius: 10),
-                  SizedBox(width: 8),
-                  Skeleton(150, 50, radius: 10),
-                  SizedBox(width: 8),
-                  Skeleton(100, 50, radius: 10),
-                ]),
-                child: Row(children: [
-                  _drop('Day', day, [for (var d = 1; d <= 31; d++) d], (v) => setState(() => day = v), 80),
-                  const SizedBox(width: 8),
-                  _drop('Month', month, [for (var m = 1; m <= 12; m++) m], (v) => setState(() => month = v), 150, label: (m) => months[m - 1]),
-                  const SizedBox(width: 8),
-                  _drop('Year', year, [for (var y = DateTime.now().year; y >= 1900; y--) y], (v) => setState(() => year = v), 100),
-                ]),
-              ),
-              const SizedBox(height: 16),
-              Row(children: [
-                DvButton('Save details', app.busy || app.profileLoading ? null : _save, kind: 'primary'),
-                const SizedBox(width: 14),
-                Expanded(child: Text(app.settingsProfileMsg, style: TextStyle(fontSize: 12, color: app.settingsProfileErr ? p.bad : p.muted))),
-              ]),
-              _divider(p),
-              const Text('Password', style: TextStyle(fontWeight: FontWeight.bold)),
-              Padding(
-                padding: const EdgeInsets.only(top: 2, bottom: 10),
-                child: Text('To change your password, DeskView emails a link to your address. Open it and choose a new one.', style: TextStyle(fontSize: 12, color: p.muted)),
-              ),
-              Row(children: [
-                DvButton('Send password reset email', app.busy ? null : app.sendReset),
-                const SizedBox(width: 14),
-                Expanded(child: Text(app.settingsPasswordMsg, style: TextStyle(fontSize: 12, color: app.settingsPasswordErr ? p.bad : p.muted))),
-              ]),
-              _divider(p),
-              Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('Sign out', style: TextStyle(fontWeight: FontWeight.bold)),
-                    Text('Remote access on this laptop stops until you sign in again.', style: TextStyle(fontSize: 12, color: p.muted)),
+          w: 12, rows: 1,
+        ),
+        // details form
+        BentoTile(
+          Tile(
+            icon: Icons.badge_rounded, title: 'Details',
+            child: SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const FieldLabel('Full name', top: 0),
+                Loadable(
+                  loading: app.profileLoading,
+                  skeleton: const Skeleton(double.infinity, Dv.field, radius: Dv.radiusInner),
+                  child: TextField(controller: nameCtl),
+                ),
+                const FieldLabel('Email', top: 12),
+                Text(app.user?.email ?? ''),
+                const FieldLabel('Date of birth', top: 12),
+                Loadable(
+                  loading: app.profileLoading,
+                  skeleton: const Row(children: [
+                    Expanded(flex: 3, child: Skeleton(double.infinity, Dv.field, radius: Dv.radiusInner)),
+                    SizedBox(width: 8),
+                    Expanded(flex: 5, child: Skeleton(double.infinity, Dv.field, radius: Dv.radiusInner)),
+                    SizedBox(width: 8),
+                    Expanded(flex: 4, child: Skeleton(double.infinity, Dv.field, radius: Dv.radiusInner)),
+                  ]),
+                  child: Row(children: [
+                    Expanded(flex: 3, child: DvDrop<int>(hint: 'Day', value: day, items: [for (var d = 1; d <= 31; d++) d], onChanged: (v) => setState(() => day = v))),
+                    const SizedBox(width: 8),
+                    Expanded(flex: 5, child: DvDrop<int>(hint: 'Month', value: month, items: [for (var m = 1; m <= 12; m++) m], onChanged: (v) => setState(() => month = v), label: (m) => months[m - 1])),
+                    const SizedBox(width: 8),
+                    Expanded(flex: 4, child: DvDrop<int>(hint: 'Year', value: year, items: [for (var y = DateTime.now().year; y >= 1900; y--) y], onChanged: (v) => setState(() => year = v))),
                   ]),
                 ),
-                DvButton('Sign out', app.confirmSignOut, kind: 'danger'),
+                const SizedBox(height: 16),
+                Row(children: [
+                  DvButton('Save details', app.busy || app.profileLoading ? null : _save, kind: 'primary', icon: Icons.check_rounded),
+                  const SizedBox(width: 14),
+                  Expanded(child: Text(app.settingsProfileMsg, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: app.settingsProfileErr ? p.bad : p.muted))),
+                ]),
               ]),
+            ),
+          ),
+          w: 7, m: 6, rows: 3,
+        ),
+        // password
+        BentoTile(
+          Tile(
+            icon: Icons.key_rounded, title: 'Password', iconColor: p.series1,
+            child: SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('To change your password, DeskView emails a link to your address. Open it and choose a new one.', style: TextStyle(fontSize: 12.5, color: p.muted, height: 1.4)),
+                const SizedBox(height: 12),
+                DvButton('Send password reset email', app.busy ? null : app.sendReset, icon: Icons.forward_to_inbox_rounded),
+                if (app.settingsPasswordMsg.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(app.settingsPasswordMsg, style: TextStyle(fontSize: 12, color: app.settingsPasswordErr ? p.bad : p.muted)),
+                ],
+              ]),
+            ),
+          ),
+          w: 5, m: 6,
+        ),
+        // sign out
+        BentoTile(
+          Tile(
+            child: Row(children: [
+              Expanded(
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Sign out', style: TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 3),
+                  Text('Remote access on this laptop stops until you sign in again.', style: TextStyle(fontSize: 12, color: p.muted)),
+                ]),
+              ),
+              const SizedBox(width: 12),
+              DvButton('Sign out', app.confirmSignOut, kind: 'danger', icon: Icons.logout_rounded),
             ]),
           ),
-        ]),
-      ),
+          w: 5, m: 6, rows: 1,
+        ),
+      ]),
     );
   }
 }

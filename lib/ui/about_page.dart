@@ -5,6 +5,8 @@ import '../app_state.dart';
 import '../core/theme.dart';
 import '../services/device_details.dart';
 import '../services/firebase_service.dart';
+import 'bento.dart';
+import 'controls.dart';
 import 'page_frame.dart';
 import 'widgets.dart';
 
@@ -175,88 +177,111 @@ class _AboutPageState extends State<AboutPage> {
     return PageFrame(
       title: 'About',
       subtitle: 'Details of this computer.',
-      trailing: Wrap(spacing: 8, children: [
-        DvButton('Rescan', loading ? null : () => _load(fresh: true), height: 34),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        DvButton('Rescan', loading ? null : () => _load(fresh: true), size: DvSize.sm, icon: Icons.refresh_rounded),
+        const SizedBox(width: 8),
         DvButton('Copy details', d == null ? null : () {
           Clipboard.setData(ClipboardData(text: _asText(sections)));
           widget.app.toast('Details copied', 'good');
-        }, kind: 'primary', height: 34),
+        }, kind: 'primary', size: DvSize.sm, icon: Icons.copy_rounded),
       ]),
       child: _body(context, d, sections),
     );
   }
 
+  /// Rough height of a section's rows: one 32 px line each, more for long values that wrap.
+  double _rowsHeight(_Section s) {
+    var h = 0.0;
+    for (final (_, value) in s.rows) {
+      h += 32.0 * (value.length / 38).ceil().clamp(1, 4);
+    }
+    return h;
+  }
+
   Widget _body(BuildContext context, Map<String, dynamic>? d, List<_Section> sections) {
     final p = context.pal;
     if (d == null && loading) {
-      return CardGrid(wide: 2, mid: 2, wideAt: 760, midAt: 760, children: [
+      return Bento([
+        const BentoTile(Tile(child: Skeleton(double.infinity, double.infinity, radius: 12)), w: 12, rows: 1),
         for (var i = 0; i < 4; i++)
-          Panel(
-            padding: 18,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Skeleton(120, 14),
-              const SizedBox(height: 14),
-              for (var j = 0; j < 4; j++) Padding(padding: const EdgeInsets.only(bottom: 10), child: Skeleton(220.0 - j * 30, 11)),
-            ]),
+          BentoTile(
+            Tile(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Skeleton(120, 14),
+                const SizedBox(height: 14),
+                for (var j = 0; j < 4; j++) Padding(padding: const EdgeInsets.only(bottom: 10), child: Skeleton(220.0 - j * 30, 11)),
+              ]),
+            ),
+            w: 6, m: 6,
           ),
       ]);
     }
     if (d == null) {
-      return Panel(
-        padding: 22,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Could not read the details of this computer.', style: TextStyle(color: p.bad, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          Text(error ?? '', style: TextStyle(fontSize: 12, color: p.muted)),
-          const SizedBox(height: 12),
-          DvButton('Try again', () => _load(fresh: true)),
-        ]),
-      );
+      return Bento([
+        BentoTile(
+          Tile(
+            child: EmptyNote('Could not read the details of this computer', error ?? '', icon: Icons.error_outline_rounded,
+                action: DvButton('Try again', () => _load(fresh: true), kind: 'primary', size: DvSize.sm)),
+          ),
+          w: 12,
+        ),
+      ]);
     }
 
     final sys = (d['system'] as Map?) ?? {};
     final cpu = d['cpu'] as Map?;
     final gpus = (d['gpus'] as List?) ?? const [];
     final ram = (d['ram'] as Map?) ?? {};
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Panel(
-        padding: 20,
-        child: Row(children: [
-          Container(
-            width: 64, height: 64,
-            decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(16)),
-            child: Icon(Icons.laptop_windows_rounded, size: 34, color: p.accent),
-          ),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_join([sys['maker'], sys['model']]).isEmpty ? 'This computer' : _join([sys['maker'], sys['model']]),
-                  overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-              const SizedBox(height: 2),
-              Text('${sys['os'] ?? 'Windows'}', style: TextStyle(color: p.muted)),
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, runSpacing: 6, children: [
-                if (cpu != null) DvChip('${cpu['name']}', kind: 'accent', small: true),
-                if (ram['total_gb'] is num) DvChip('${_gb(ram['total_gb'] as num)} memory', small: true),
-                if (gpus.isNotEmpty) DvChip('${(gpus.first as Map)['name']}', small: true),
-                if (d['read_at'] != null) DvChip('Read at ${d['read_at']}', small: true),
-              ]),
-            ]),
-          ),
-        ]),
-      ),
-      const SizedBox(height: 14),
-      CardGrid(wide: 2, mid: 2, wideAt: 760, midAt: 760, children: [
-        for (final s in sections)
-          if (s.rows.isNotEmpty)
-            Panel(
-              padding: 18,
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                SectionTitle(s.icon, s.title),
-                for (final (label, value) in s.rows) InfoRow.text(label, value),
+    final shown = [for (final s in sections) if (s.rows.isNotEmpty) s];
+
+    // Sections go two to a row. Both cards of a row get the height of the taller one.
+    final tiles = <BentoTile>[
+      BentoTile(
+        Tile(
+          child: Row(children: [
+            Container(
+              width: 64, height: 64,
+              decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(18)),
+              child: Icon(Icons.laptop_windows_rounded, size: 34, color: p.accent),
+            ),
+            const SizedBox(width: 18),
+            Expanded(
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_join([sys['maker'], sys['model']]).isEmpty ? 'This computer' : _join([sys['maker'], sys['model']]),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+                const SizedBox(height: 2),
+                Text('${sys['os'] ?? 'Windows'}${d['read_at'] != null ? '  ·  read at ${d['read_at']}' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted)),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 22,
+                  child: ClipRect(
+                    child: Row(children: [
+                      if (cpu != null) Flexible(flex: 3, child: DvChip('${cpu['name']}', kind: 'accent', small: true)),
+                      if (ram['total_gb'] is num) ...[const SizedBox(width: 8), DvChip('${_gb(ram['total_gb'] as num)} memory', small: true)],
+                      if (gpus.isNotEmpty) ...[const SizedBox(width: 8), Flexible(flex: 3, child: DvChip('${(gpus.first as Map)['name']}', small: true))],
+                    ]),
+                  ),
+                ),
               ]),
             ),
-      ]),
-    ]);
+          ]),
+        ),
+        w: 12, rows: 1,
+      ),
+    ];
+    for (var i = 0; i < shown.length; i += 2) {
+      final pair = shown.skip(i).take(2).toList();
+      final rows = pair.map((s) => Bento.rowsFor(_rowsHeight(s))).reduce((a, b) => a > b ? a : b);
+      for (final s in pair) {
+        tiles.add(BentoTile(
+          Tile(
+            icon: s.icon, title: s.title,
+            child: SingleChildScrollView(child: Column(children: [for (final (label, value) in s.rows) InfoRow.text(label, value)])),
+          ),
+          w: 6, m: 6, rows: rows,
+        ));
+      }
+    }
+    return Bento(tiles);
   }
 }

@@ -1,5 +1,23 @@
 import 'package:flutter/material.dart';
 
+/// Sizes shared by every page, so cards, fields and buttons line up everywhere.
+abstract final class Dv {
+  static const double unit = 124; // one grid row. Every card is 1, 2, 3... rows tall.
+  static const double gap = 14; // between cards, and between grid rows
+  static const double pad = 16; // inside a card
+  static const double radius = 18; // cards
+  static const double radiusInner = 12; // fields, buttons, inner boxes
+  static const double field = 48; // every text field and drop-down
+  static const double button = 40; // normal button
+  static const double buttonSm = 34; // toolbar button
+  static const double buttonLg = 48; // main button of a form
+  static const double headerH = 28; // card header row
+  static const double maxWidth = 1240; // pages never stretch wider than this
+
+  /// Height of a card that is [rows] grid rows tall.
+  static double rowsHeight(int rows) => rows * unit + (rows - 1) * gap;
+}
+
 Color _h(String s) => Color(int.parse('FF${s.substring(1)}', radix: 16));
 
 /// One resolved set of colours (a colour family in either its light or its dark form).
@@ -17,6 +35,10 @@ class Pal extends ThemeExtension<Pal> {
   Color get hover => Color.lerp(panel, line, 0.55)!;
   Color get accentHover => Color.lerp(accent, Colors.white, 0.14)!;
   Color get accentSoft => Color.lerp(panel, accent, 0.16)!;
+  Color get raised => Color.lerp(panel, text, dark ? 0.05 : 0.025)!;
+
+  /// [c] mixed into the panel colour: a quiet tint for icon boxes, chips and badges.
+  Color tint(Color c, [double t = 0.14]) => Color.lerp(panel, c, t)!;
 
   Color kind(String k) => switch (k) {
         'good' => good, 'warn' => warn, 'bad' => bad, 'accent' => accent, _ => muted,
@@ -85,8 +107,8 @@ extension PalContext on BuildContext {
 }
 
 ThemeData buildTheme(Pal p) {
-  OutlineInputBorder border(Color c) =>
-      OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c));
+  OutlineInputBorder border(Color c, [double w = 1]) =>
+      OutlineInputBorder(borderRadius: BorderRadius.circular(Dv.radiusInner), borderSide: BorderSide(color: c, width: w));
   final scheme = ColorScheme(
     brightness: p.dark ? Brightness.dark : Brightness.light,
     primary: p.accent, onPrimary: p.onAccent, secondary: p.accent, onSecondary: p.onAccent,
@@ -103,12 +125,13 @@ ThemeData buildTheme(Pal p) {
     dividerColor: p.line,
     dialogTheme: DialogThemeData(
       backgroundColor: p.panel,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: p.line)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dv.radius), side: BorderSide(color: p.line)),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true, fillColor: p.background, isDense: false,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-      border: border(p.line), enabledBorder: border(p.line), focusedBorder: border(p.accent),
+      constraints: const BoxConstraints(minHeight: Dv.field),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      border: border(p.line), enabledBorder: border(p.line), focusedBorder: border(p.accent, 1.6),
       labelStyle: TextStyle(color: p.muted),
     ),
     switchTheme: SwitchThemeData(
@@ -116,15 +139,16 @@ ThemeData buildTheme(Pal p) {
       trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? p.accent : p.line),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
-    scrollbarTheme: ScrollbarThemeData(thumbColor: WidgetStatePropertyAll(p.line)),
+    scrollbarTheme: ScrollbarThemeData(thumbColor: WidgetStatePropertyAll(Color.lerp(p.line, p.muted, 0.5)), thickness: const WidgetStatePropertyAll(6), radius: const Radius.circular(3)),
     tooltipTheme: TooltipThemeData(
-      decoration: BoxDecoration(color: p.panel, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.line)),
+      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.line)),
       textStyle: TextStyle(color: p.text, fontSize: 12),
+      waitDuration: const Duration(milliseconds: 500),
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: p.panel, contentTextStyle: TextStyle(color: p.text),
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: p.line)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dv.radiusInner), side: BorderSide(color: p.line)),
     ),
     dropdownMenuTheme: DropdownMenuThemeData(menuStyle: MenuStyle(backgroundColor: WidgetStatePropertyAll(p.panel))),
   );

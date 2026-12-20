@@ -7,7 +7,9 @@ import '../core/app_core.dart';
 import '../core/theme.dart';
 import '../services/live_monitor.dart';
 import '../services/net_tools.dart';
+import 'bento.dart';
 import 'charts.dart';
+import 'motion.dart';
 import 'page_frame.dart';
 import 'skeletons.dart';
 import 'widgets.dart';
@@ -120,15 +122,15 @@ class _NetworkPageState extends State<NetworkPage> {
     return PageFrame(
       title: 'Network',
       subtitle: 'Live speed, your connection and its health.',
-      trailing: DvButton('Refresh', _loadWifi, height: 34),
+      trailing: DvButton('Refresh', _loadWifi, size: DvSize.sm, icon: Icons.refresh_rounded),
       child: ListenableBuilder(
         listenable: mon,
-        builder: (context, _) => Column(children: [
-          _liveSpeed(context),
-          const SizedBox(height: 14),
-          TwoUp(_connection(context), _internet(context)),
-          const SizedBox(height: 14),
-          TwoUp(_speedTest(context), _check(context)),
+        builder: (context, _) => Bento([
+          BentoTile(_liveSpeed(context), w: 12),
+          BentoTile(_internet(context), w: 6, m: 6),
+          BentoTile(_connection(context), w: 6, m: 6, rows: 4),
+          BentoTile(_speedTest(context), w: 6, m: 6),
+          BentoTile(_check(context), w: 12),
         ]),
       ),
     );
@@ -138,69 +140,57 @@ class _NetworkPageState extends State<NetworkPage> {
 
   Widget _speedBlock(BuildContext context, String label, double bps, Color color, IconData icon) {
     final p = context.pal;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       Row(children: [
         Icon(icon, size: 16, color: color),
         const SizedBox(width: 6),
-        Text(label, style: TextStyle(color: p.muted)),
+        Text(label, style: TextStyle(color: p.muted, fontSize: 13)),
       ]),
-      const SizedBox(height: 4),
-      Text(formatSpeed(bps), style: displayStyle(44, color: p.text)),
+      const SizedBox(height: 2),
+      CountText(bps, format: formatSpeed, style: displayStyle(42, color: p.text)),
       Text('${(bps * 8 / 1e6).toStringAsFixed(1)} Mbps', style: TextStyle(fontSize: 12, color: p.muted)),
     ]);
   }
 
-  Widget _liveSpeedSkeleton() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Wrap(spacing: 40, runSpacing: 12, children: [
-          for (var i = 0; i < 2; i++)
-            const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Skeleton(84, 14),
-              SizedBox(height: 8),
-              Skeleton(124, 40, radius: 8),
-              SizedBox(height: 6),
-              Skeleton(64, 11),
-            ]),
-          const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Skeleton(130, 14),
-            SizedBox(height: 12),
-            Skeleton(150, 12),
-            SizedBox(height: 8),
-            Skeleton(130, 12),
-          ]),
-        ]),
-        const SizedBox(height: 12),
-        const Skeleton(double.infinity, 130, radius: 8),
-        const SizedBox(height: 8),
-        const Skeleton(210, 11),
-      ]);
-
   Widget _liveSpeed(BuildContext context) {
     final p = context.pal;
-    return Panel(
-      padding: 18,
-      child: Loadable(
-        loading: !mon.ready,
-        skeleton: _liveSpeedSkeleton(),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Wrap(spacing: 40, runSpacing: 12, children: [
-            _speedBlock(context, 'Download', mon.netDown, p.series2, Icons.arrow_downward_rounded),
-            _speedBlock(context, 'Upload', mon.netUp, p.series1, Icons.arrow_upward_rounded),
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Since DeskView started', style: TextStyle(color: p.muted)),
-              const SizedBox(height: 10),
-              Text('Downloaded ${formatBytes(mon.sessionDown)}'),
-              const SizedBox(height: 2),
-              Text('Uploaded ${formatBytes(mon.sessionUp)}'),
+    return Loadable(
+      loading: !mon.ready,
+      skeleton: const Tile(child: Skeleton(double.infinity, double.infinity, radius: 12)),
+      child: Tile(
+        child: LayoutBuilder(builder: (context, box) {
+          final left = SizedBox(
+            width: 230,
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _speedBlock(context, 'Download', mon.netDown, p.series2, Icons.arrow_downward_rounded),
+              const SizedBox(height: 12),
+              _speedBlock(context, 'Upload', mon.netUp, p.series1, Icons.arrow_upward_rounded),
             ]),
-          ]),
-          const SizedBox(height: 12),
-          LineGraph(
-            height: 130, minTop: 102400, label: formatSpeed,
-            series: [GraphSeries(mon.netDownHistory, p.series2), GraphSeries(mon.netUpHistory, p.series1)],
-          ),
-          const SizedBox(height: 8),
-          Wrap(spacing: 16, children: [LegendDot(p.series2, 'Download'), LegendDot(p.series1, 'Upload'), Text('last 60 seconds', style: TextStyle(fontSize: 12, color: p.muted))]),
-        ]),
+          );
+          if (box.maxWidth < 520) return Center(child: left);
+          return Row(children: [
+            left,
+            const SizedBox(width: 20),
+            Expanded(
+              child: Column(children: [
+                Expanded(
+                  child: LineGraph(
+                    minTop: 102400, label: formatSpeed,
+                    series: [GraphSeries(mon.netDownHistory, p.series2), GraphSeries(mon.netUpHistory, p.series1)],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(children: [
+                  LegendDot(p.series2, 'Download'),
+                  const SizedBox(width: 16),
+                  LegendDot(p.series1, 'Upload'),
+                  const Spacer(),
+                  Text('last 60 seconds  ·  this session ${formatBytes(mon.sessionDown)} down, ${formatBytes(mon.sessionUp)} up', style: TextStyle(fontSize: 12, color: p.muted)),
+                ]),
+              ]),
+            ),
+          ]);
+        }),
       ),
     );
   }
@@ -222,7 +212,7 @@ class _NetworkPageState extends State<NetworkPage> {
           : Text(wifiError!, style: TextStyle(fontSize: 13, color: p.bad)));
     } else {
       final connected = w['connected'] == true;
-      rows.add(InfoRow('Status', Align(alignment: Alignment.centerLeft, child: DvChip(connected ? 'Connected to Wi-Fi' : 'Not on Wi-Fi (wired or offline)', kind: connected ? 'good' : 'warn'))));
+      rows.add(InfoRow('Status', Align(alignment: Alignment.centerLeft, child: DvChip(connected ? 'Connected to Wi-Fi' : 'Not on Wi-Fi (wired or offline)', kind: connected ? 'good' : 'warn', small: true))));
       void add(String label, Object? v) {
         final t = _s(v);
         if (t != null) rows.add(InfoRow.text(label, t));
@@ -250,10 +240,7 @@ class _NetworkPageState extends State<NetworkPage> {
       final dns = (w['dns'] as List?)?.join(', ');
       add('DNS servers', dns);
     }
-    return Panel(
-      padding: 18,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const SectionTitle(Icons.wifi_rounded, 'Connection'), ...rows]),
-    );
+    return Tile(icon: Icons.wifi_rounded, title: 'Connection', child: SingleChildScrollView(child: Column(children: rows)));
   }
 
   // ---------- internet health ----------
@@ -270,17 +257,18 @@ class _NetworkPageState extends State<NetworkPage> {
     for (final d in (snap['days'] as List)) {
       if ((d as Map)['date'] == today) day = d;
     }
-    return Panel(
-      padding: 18,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const SectionTitle(Icons.public_rounded, 'Internet'),
-        InfoRow('Status', Align(alignment: Alignment.centerLeft, child: DvChip(online == null ? 'Not tracked yet' : (online ? 'Online' : 'Offline'), kind: online == null ? 'muted' : (online ? 'good' : 'bad')))),
-        InfoRow.text('Uptime, last 24 h', avail == null ? '-' : '${avail.toStringAsFixed(2)}%'),
-        InfoRow.text('Data used today', day == null ? '-' : 'Down ${formatBytes(day['down'] as num)}   Up ${formatBytes(day['up'] as num)}'),
-        InfoRow.text('Outages recorded', online == null ? '-' : '$outages'),
-        const SizedBox(height: 6),
-        Text('Outages and daily data are recorded while remote access is on.', style: TextStyle(fontSize: 12, color: p.muted)),
-      ]),
+    return Tile(
+      icon: Icons.public_rounded, title: 'Internet', iconColor: p.good,
+      child: SingleChildScrollView(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          InfoRow('Status', Align(alignment: Alignment.centerLeft, child: DvChip(online == null ? 'Not tracked yet' : (online ? 'Online' : 'Offline'), kind: online == null ? 'muted' : (online ? 'good' : 'bad'), small: true, dot: online != null))),
+          InfoRow.text('Uptime, last 24 h', avail == null ? '-' : '${avail.toStringAsFixed(2)}%'),
+          InfoRow.text('Data used today', day == null ? '-' : 'Down ${formatBytes(day['down'] as num)}   Up ${formatBytes(day['up'] as num)}'),
+          InfoRow.text('Outages recorded', online == null ? '-' : '$outages'),
+          const SizedBox(height: 4),
+          Text('Outages and daily data are recorded while remote access is on.', style: TextStyle(fontSize: 12, color: p.muted)),
+        ]),
+      ),
     );
   }
 
@@ -288,43 +276,40 @@ class _NetworkPageState extends State<NetworkPage> {
 
   Widget _result(BuildContext context, String label, String value) {
     final p = context.pal;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    return Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(label, style: TextStyle(fontSize: 12, color: p.muted)),
-      Text(value, style: displayStyle(30, color: p.text)),
+      FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: displayStyle(28, color: p.text))),
     ]);
   }
 
   Widget _speedTest(BuildContext context) {
     final p = context.pal;
     final s = speed;
-    return Panel(
-      padding: 18,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const SectionTitle(Icons.speed_rounded, 'Speed test'),
-        Text('Measures your internet speed with Cloudflare. It uses a little data and takes about 20 seconds.', style: TextStyle(fontSize: 12, color: p.muted)),
-        const SizedBox(height: 12),
-        Row(children: [
-          DvButton(testing ? 'Testing...' : 'Run speed test', testing ? null : _runSpeedTest, kind: 'primary', height: 36),
-          const SizedBox(width: 12),
-          Expanded(child: Text(testStatus, style: TextStyle(fontSize: 12, color: p.muted))),
+    return Tile(
+      icon: Icons.speed_rounded, title: 'Speed test', iconColor: p.series1,
+      child: SingleChildScrollView(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Measures your internet speed with Cloudflare. It uses a little data and takes about 20 seconds.', style: TextStyle(fontSize: 12, color: p.muted)),
+          const SizedBox(height: 10),
+          Row(children: [
+            DvButton(testing ? 'Testing...' : 'Run speed test', testing ? null : _runSpeedTest, kind: 'primary', icon: Icons.play_arrow_rounded),
+            const SizedBox(width: 12),
+            Expanded(child: Text(testStatus, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.muted))),
+          ]),
+          if (speedError != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(speedError!, style: TextStyle(fontSize: 12, color: p.bad))),
+          if (testing || s != null) ...[
+            const SizedBox(height: 12),
+            EqualGrid(columns: 4, height: 50, children: testing
+                ? [for (var i = 0; i < 4; i++) const SkeletonStat()]
+                : [
+                    _result(context, 'Download', '${s!['down_mbps']} Mbps'),
+                    _result(context, 'Upload', '${s['up_mbps']} Mbps'),
+                    _result(context, 'Response', '${s['latency_ms']} ms'),
+                    _result(context, 'Jitter', '${s['jitter_ms']} ms'),
+                  ]),
+          ],
         ]),
-        if (speedError != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(speedError!, style: TextStyle(fontSize: 12, color: p.bad))),
-        if (testing) ...[
-          const SizedBox(height: 14),
-          const Wrap(spacing: 30, runSpacing: 10, children: [
-            SkeletonStat(width: 96), SkeletonStat(width: 80), SkeletonStat(width: 70), SkeletonStat(width: 60),
-          ]),
-        ],
-        if (s != null) ...[
-          const SizedBox(height: 14),
-          Wrap(spacing: 30, runSpacing: 10, children: [
-            _result(context, 'Download', '${s['down_mbps']} Mbps'),
-            _result(context, 'Upload', '${s['up_mbps']} Mbps'),
-            _result(context, 'Response', '${s['latency_ms']} ms'),
-            _result(context, 'Jitter', '${s['jitter_ms']} ms'),
-          ]),
-        ],
-      ]),
+      ),
     );
   }
 
@@ -336,45 +321,41 @@ class _NetworkPageState extends State<NetworkPage> {
     String ping(Map? m) => m == null ? 'not tested' : (m['received'] == 0 ? 'no answer' : '${m['avg_ms']} ms, ${m['loss_pct']}% lost');
     final verdict = q == null ? null : q['verdict'] as Map;
     final level = verdict?['level'] as String? ?? 'good';
-    return Panel(
-      padding: 18,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const SectionTitle(Icons.health_and_safety_rounded, 'Connection check'),
-        Text('Pings your router and the internet and times DNS lookups (about 10 seconds).', style: TextStyle(fontSize: 12, color: p.muted)),
-        const SizedBox(height: 12),
-        DvButton(checking ? 'Checking...' : 'Check connection', checking ? null : _runCheck, height: 36),
-        if (qualityError != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(qualityError!, style: TextStyle(fontSize: 12, color: p.bad))),
-        if (checking) ...[
-          const SizedBox(height: 14),
-          for (var i = 0; i < 2; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(children: [
-                const Skeleton(9, 9, radius: 5),
-                const SizedBox(width: 10),
-                Skeleton(230.0 - i * 60, 12),
-              ]),
-            ),
-          const SizedBox(height: 6),
-          const SkeletonInfoRows(count: 3, labelWidth: 90),
-        ],
-        if (q != null && verdict != null) ...[
-          const SizedBox(height: 14),
-          for (final m in (verdict['messages'] as List))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Container(width: 9, height: 9, margin: const EdgeInsets.only(top: 5, right: 10), decoration: BoxDecoration(shape: BoxShape.circle, color: p.kind(level))),
-                Expanded(child: Text('$m', style: const TextStyle(fontSize: 13))),
-              ]),
-            ),
-          const SizedBox(height: 6),
-          InfoRow.text('Router', ping(q['router'] as Map?), labelWidth: 90),
-          InfoRow.text('Internet', ping(q['internet'] as Map?), labelWidth: 90),
-          for (final d in (q['dns'] as List))
-            InfoRow.text('DNS ${(d as Map)['server']}', d['ms'] == null ? 'no answer' : '${d['ms']} ms', labelWidth: 90),
-        ],
-      ]),
+    return Tile(
+      icon: Icons.health_and_safety_rounded, title: 'Connection check', iconColor: p.good,
+      trailing: DvButton(checking ? 'Checking...' : 'Check connection', checking ? null : _runCheck, size: DvSize.sm, kind: 'primary', icon: Icons.fact_check_rounded),
+      child: SingleChildScrollView(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Pings your router and the internet and times DNS lookups (about 10 seconds).', style: TextStyle(fontSize: 12, color: p.muted)),
+          if (qualityError != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(qualityError!, style: TextStyle(fontSize: 12, color: p.bad))),
+          if (checking) ...[
+            const SizedBox(height: 14),
+            for (var i = 0; i < 2; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(children: [const Skeleton(9, 9, radius: 5), const SizedBox(width: 10), Skeleton(230.0 - i * 60, 12)]),
+              ),
+            const SizedBox(height: 6),
+            const SkeletonInfoRows(count: 3, labelWidth: 90),
+          ],
+          if (q != null && verdict != null) ...[
+            const SizedBox(height: 14),
+            for (final m in (verdict['messages'] as List))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Container(width: 9, height: 9, margin: const EdgeInsets.only(top: 5, right: 10), decoration: BoxDecoration(shape: BoxShape.circle, color: p.kind(level))),
+                  Expanded(child: Text('$m', style: const TextStyle(fontSize: 13))),
+                ]),
+              ),
+            const SizedBox(height: 6),
+            InfoRow.text('Router', ping(q['router'] as Map?), labelWidth: 90),
+            InfoRow.text('Internet', ping(q['internet'] as Map?), labelWidth: 90),
+            for (final d in (q['dns'] as List))
+              InfoRow.text('DNS ${(d as Map)['server']}', d['ms'] == null ? 'no answer' : '${d['ms']} ms', labelWidth: 90),
+          ],
+        ]),
+      ),
     );
   }
 }

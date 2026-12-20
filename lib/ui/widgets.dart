@@ -1,122 +1,85 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 
 import '../core/app_core.dart';
 import '../core/theme.dart';
 
-class Panel extends StatelessWidget {
-  const Panel({super.key, required this.child, this.padding = 18, this.edge});
-  final Widget child;
-  final double padding;
-  final Color? edge; // a coloured outline, for a panel that needs attention
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    return Container(
-      padding: EdgeInsets.all(padding),
-      decoration: BoxDecoration(color: p.panel, borderRadius: BorderRadius.circular(14), border: Border.all(color: edge ?? p.line, width: edge == null ? 1 : 1.5)),
-      child: child,
-    );
-  }
-}
+// Small building blocks used on every page: buttons, fields, chips, tabs, switches, placeholders.
 
-/// A [Panel] you can click: the outline picks up the accent colour under the mouse or the keyboard focus.
-class TapPanel extends StatefulWidget {
-  const TapPanel({super.key, required this.child, required this.onTap, this.padding = 16, this.edge, this.tooltip});
-  final Widget child;
-  final VoidCallback onTap;
-  final double padding;
-  final Color? edge;
-  final String? tooltip;
-  @override
-  State<TapPanel> createState() => _TapPanelState();
-}
+enum DvSize { sm, md, lg }
 
-class _TapPanelState extends State<TapPanel> {
-  bool _hover = false, _focus = false;
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    final lit = _hover || _focus;
-    final edge = widget.edge ?? (lit ? Color.lerp(p.line, p.accent, 0.7)! : p.line);
-    final card = Semantics(
-      button: true, label: widget.tooltip,
-      child: Material(
-        color: lit ? Color.lerp(p.panel, p.accent, 0.04)! : p.panel,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          onTap: widget.onTap,
-          borderRadius: BorderRadius.circular(14),
-          hoverColor: Colors.transparent,
-          onHover: (v) => setState(() => _hover = v),
-          onFocusChange: (v) => setState(() => _focus = v),
-          mouseCursor: SystemMouseCursors.click,
-          child: AnimatedContainer(
-            duration: motion(140),
-            padding: EdgeInsets.all(widget.padding),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: edge, width: widget.edge == null ? 1 : 1.5)),
-            child: widget.child,
-          ),
-        ),
-      ),
-    );
-    return widget.tooltip == null ? card : Tooltip(message: widget.tooltip!, waitDuration: const Duration(milliseconds: 700), child: card);
-  }
-}
-
-/// kind: primary, secondary, danger, ghost, link
+/// kind: primary, secondary, danger, ghost, link. All buttons of one size are exactly the same height.
 class DvButton extends StatelessWidget {
-  const DvButton(this.text, this.onPressed, {super.key, this.kind = 'secondary', this.height = 38});
+  const DvButton(this.text, this.onPressed, {super.key, this.kind = 'secondary', this.size = DvSize.md, this.icon, this.expand = false});
   final String text, kind;
   final VoidCallback? onPressed;
-  final double height;
+  final DvSize size;
+  final IconData? icon;
+  final bool expand; // fill the width it is given
+
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
-    final size = Size(0, height);
+    final h = switch (size) { DvSize.sm => Dv.buttonSm, DvSize.md => Dv.button, DvSize.lg => Dv.buttonLg };
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dv.radiusInner));
+    final fixed = Size(expand ? double.infinity : 0, h);
+    const pad = EdgeInsets.symmetric(horizontal: 18);
+    final label = Row(mainAxisSize: MainAxisSize.min, children: [
+      if (icon != null) ...[Icon(icon, size: 18), const SizedBox(width: 8)],
+      Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+    ]);
     switch (kind) {
       case 'primary':
         return FilledButton(
           onPressed: onPressed,
-          style: FilledButton.styleFrom(backgroundColor: p.accent, foregroundColor: p.onAccent, disabledBackgroundColor: p.line,
-              shape: shape, minimumSize: size, padding: const EdgeInsets.symmetric(horizontal: 18)),
-          child: Text(text, style: const TextStyle(fontWeight: FontWeight.bold)),
+          style: FilledButton.styleFrom(
+            backgroundColor: p.accent, foregroundColor: p.onAccent, disabledBackgroundColor: p.line,
+            shape: shape, minimumSize: fixed, fixedSize: Size.fromHeight(h), padding: pad,
+            textStyle: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          child: label,
         );
       case 'danger':
         return OutlinedButton(
           onPressed: onPressed,
-          style: OutlinedButton.styleFrom(foregroundColor: p.bad, side: BorderSide(color: Color.lerp(p.line, p.bad, 0.7)!),
-              shape: shape, minimumSize: size, padding: const EdgeInsets.symmetric(horizontal: 18)),
-          child: Text(text),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: p.bad, side: BorderSide(color: Color.lerp(p.line, p.bad, 0.7)!),
+            shape: shape, minimumSize: fixed, fixedSize: Size.fromHeight(h), padding: pad,
+          ),
+          child: label,
         );
       case 'ghost':
       case 'link':
         return TextButton(
           onPressed: onPressed,
-          style: TextButton.styleFrom(foregroundColor: kind == 'link' ? p.accent : p.muted, shape: shape, minimumSize: size,
-              padding: const EdgeInsets.symmetric(horizontal: 12)),
-          child: Text(text),
+          style: TextButton.styleFrom(
+            foregroundColor: kind == 'link' ? p.accent : p.muted, shape: shape, minimumSize: fixed,
+            fixedSize: Size.fromHeight(h), padding: const EdgeInsets.symmetric(horizontal: 12),
+          ),
+          child: label,
         );
       default:
         return OutlinedButton(
           onPressed: onPressed,
-          style: OutlinedButton.styleFrom(foregroundColor: p.text, side: BorderSide(color: p.line), shape: shape,
-              minimumSize: size, padding: const EdgeInsets.symmetric(horizontal: 18)),
-          child: Text(text),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: p.text, side: BorderSide(color: p.line), shape: shape,
+            minimumSize: fixed, fixedSize: Size.fromHeight(h), padding: pad,
+          ),
+          child: label,
         );
     }
   }
 }
 
 class DvField extends StatefulWidget {
-  const DvField({super.key, required this.controller, this.reveal = false, this.onSubmit, this.autofocus = false, this.onChanged});
+  const DvField({super.key, required this.controller, this.reveal = false, this.onSubmit, this.autofocus = false, this.onChanged, this.hint, this.icon, this.focusNode});
   final TextEditingController controller;
   final bool reveal, autofocus;
   final VoidCallback? onSubmit;
   final ValueChanged<String>? onChanged;
+  final String? hint;
+  final IconData? icon;
+  final FocusNode? focusNode;
   @override
   State<DvField> createState() => _DvFieldState();
 }
@@ -128,17 +91,43 @@ class _DvFieldState extends State<DvField> {
     final p = context.pal;
     return TextField(
       controller: widget.controller,
+      focusNode: widget.focusNode,
       autofocus: widget.autofocus,
       obscureText: widget.reveal && _hidden,
       onSubmitted: (_) => widget.onSubmit?.call(),
       onChanged: widget.onChanged,
       decoration: InputDecoration(
+        hintText: widget.hint,
+        hintStyle: TextStyle(color: p.muted.withValues(alpha: 0.7)),
+        prefixIcon: widget.icon == null ? null : Icon(widget.icon, size: 18, color: p.muted),
         suffixIcon: widget.reveal
-            ? TextButton(onPressed: () => setState(() => _hidden = !_hidden), child: Text(_hidden ? 'Show' : 'Hide', style: TextStyle(color: p.muted, fontSize: 12)))
+            ? IconButton(
+                tooltip: _hidden ? 'Show password' : 'Hide password',
+                onPressed: () => setState(() => _hidden = !_hidden),
+                icon: Icon(_hidden ? Icons.visibility_rounded : Icons.visibility_off_rounded, size: 18, color: p.muted),
+              )
             : null,
       ),
     );
   }
+}
+
+/// A drop-down with the same height as a text field.
+class DvDrop<T> extends StatelessWidget {
+  const DvDrop({super.key, required this.hint, required this.value, required this.items, required this.onChanged, this.label});
+  final String hint;
+  final T? value;
+  final List<T> items;
+  final ValueChanged<T?> onChanged;
+  final String Function(T)? label;
+
+  @override
+  Widget build(BuildContext context) => DropdownButtonFormField<T>(
+        value: value, isExpanded: true, hint: Text(hint), menuMaxHeight: 320,
+        borderRadius: BorderRadius.circular(Dv.radiusInner),
+        items: [for (final i in items) DropdownMenuItem(value: i, child: Text(label != null ? label!(i) : '$i'))],
+        onChanged: onChanged,
+      );
 }
 
 class FieldLabel extends StatelessWidget {
@@ -146,25 +135,32 @@ class FieldLabel extends StatelessWidget {
   final String text;
   final double top;
   @override
-  Widget build(BuildContext context) =>
-      Padding(padding: EdgeInsets.only(top: top, bottom: 4), child: Text(text, style: TextStyle(fontSize: 12, color: context.pal.muted)));
+  Widget build(BuildContext context) => Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(padding: EdgeInsets.only(top: top, bottom: 6), child: Text(text, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: context.pal.muted))),
+      );
 }
 
+/// A rounded label. [kind]: good, warn, bad, accent or muted. Always the same height.
 class DvChip extends StatelessWidget {
-  const DvChip(this.text, {super.key, this.kind = 'muted', this.small = false, this.dot = false});
+  const DvChip(this.text, {super.key, this.kind = 'muted', this.small = false, this.dot = false, this.icon});
   final String text, kind;
   final bool small;
   final bool dot; // a small status light in front of the text
+  final IconData? icon;
+
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
     final c = p.kind(kind);
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 11, vertical: small ? 3 : 5),
-      decoration: BoxDecoration(color: Color.lerp(p.panel, c, 0.16), borderRadius: BorderRadius.circular(99)),
+      height: small ? 22 : 28,
+      padding: EdgeInsets.symmetric(horizontal: small ? 9 : 12),
+      decoration: BoxDecoration(color: p.tint(c, 0.16), borderRadius: BorderRadius.circular(99)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (dot) ...[Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle, color: c)), const SizedBox(width: 7)],
-        Text(text, style: TextStyle(color: c, fontWeight: FontWeight.w700, fontSize: small ? 11 : 12)),
+        if (icon != null) ...[Icon(icon, size: small ? 12 : 14, color: c), const SizedBox(width: 6)],
+        Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c, fontWeight: FontWeight.w700, fontSize: small ? 11 : 12)),
       ]),
     );
   }
@@ -187,18 +183,20 @@ class Avatar extends StatelessWidget {
     return Container(
       width: size, height: size, alignment: Alignment.center,
       decoration: BoxDecoration(
-        shape: BoxShape.circle, color: Color.lerp(p.panel, p.accent, 0.28),
-        border: Border.all(color: Color.lerp(p.panel, p.accent, 0.55)!),
+        shape: BoxShape.circle, color: p.tint(p.accent, 0.28),
+        border: Border.all(color: p.tint(p.accent, 0.55)),
       ),
       child: Text(initials(name), style: displayStyle(size * 0.6, color: p.accent)),
     );
   }
 }
 
-/// Underlined tabs with one page per tab (pages stay alive while hidden).
+/// Tabs on a rounded track with a pill that slides to the chosen tab. Every tab has the same width.
+/// Pages stay alive while hidden, so text typed on one tab is still there when you come back.
 class DvTabs extends StatefulWidget {
-  const DvTabs({super.key, required this.labels, required this.pages, this.onChange, this.initial = 0});
+  const DvTabs({super.key, required this.labels, required this.pages, this.onChange, this.initial = 0, this.icons});
   final List<String> labels;
+  final List<IconData>? icons;
   final List<Widget> pages;
   final ValueChanged<int>? onChange;
   final int initial;
@@ -206,198 +204,102 @@ class DvTabs extends StatefulWidget {
   State<DvTabs> createState() => _DvTabsState();
 }
 
-class _DvTabsState extends State<DvTabs> {
+class _DvTabsState extends State<DvTabs> with SingleTickerProviderStateMixin {
   late int index = widget.initial;
+  late final AnimationController _fade = AnimationController(vsync: this, duration: const Duration(milliseconds: 260), value: 1);
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    super.dispose();
+  }
+
+  void _pick(int i) {
+    if (i == index) return;
+    setState(() => index = i);
+    if (!Prefs.reduceMotion) _fade.forward(from: 0);
+    widget.onChange?.call(i);
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
     final n = widget.labels.length;
-    return Column(children: [
-      Row(children: [
-        for (var i = 0; i < n; i++)
-          Expanded(
-            child: InkWell(
-              onTap: () {
-                setState(() => index = i);
-                widget.onChange?.call(i);
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Center(
-                  child: Text(widget.labels[i],
-                      style: TextStyle(color: i == index ? p.text : p.muted, fontWeight: i == index ? FontWeight.bold : FontWeight.normal)),
-                ),
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: 150.0 * n),
+        child: Container(
+          height: 44, padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(color: p.panel, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.line)),
+          child: Stack(children: [
+            AnimatedAlign(
+              duration: motion(300), curve: Curves.easeOutCubic,
+              alignment: Alignment(n == 1 ? 0 : -1 + 2 * index / (n - 1), 0),
+              child: FractionallySizedBox(
+                widthFactor: 1 / n,
+                child: Container(decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.tint(p.accent, 0.5)))),
               ),
             ),
-          ),
-      ]),
-      Container(
-        height: 2, color: p.line,
-        child: AnimatedAlign(
-          duration: motion(240), curve: Curves.easeOutCubic,
-          alignment: Alignment(n == 1 ? 0 : -1 + 2 * index / (n - 1), 0),
-          child: FractionallySizedBox(widthFactor: 1 / n, child: Container(height: 2, color: p.accent)),
+            Row(children: [
+              for (var i = 0; i < n; i++)
+                Expanded(
+                  child: Semantics(
+                    button: true, selected: i == index, label: widget.labels[i], excludeSemantics: true,
+                    child: InkWell(
+                      onTap: () => _pick(i),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Center(
+                        child: AnimatedDefaultTextStyle(
+                          duration: motion(200),
+                          style: TextStyle(fontSize: 13, color: i == index ? p.text : p.muted, fontWeight: i == index ? FontWeight.w700 : FontWeight.w500),
+                          child: Text(widget.labels[i], maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ]),
+          ]),
         ),
       ),
-      const SizedBox(height: 14),
-      Expanded(child: IndexedStack(index: index, children: widget.pages)),
+      const SizedBox(height: Dv.gap),
+      Expanded(
+        child: AnimatedBuilder(
+          animation: _fade,
+          builder: (_, child) {
+            final t = Curves.easeOutCubic.transform(_fade.value);
+            return Opacity(opacity: t, child: Transform.translate(offset: Offset(0, (1 - t) * 10), child: child));
+          },
+          child: IndexedStack(index: index, children: widget.pages),
+        ),
+      ),
     ]);
   }
 }
 
-/// The heartbeat line from the app icon: flat and grey when off, it draws itself in green when on.
-class Pulse extends StatefulWidget {
-  const Pulse({super.key, required this.active});
-  final bool active;
-  @override
-  State<Pulse> createState() => _PulseState();
-}
-
-class _PulseState extends State<Pulse> with SingleTickerProviderStateMixin {
-  late final AnimationController c = AnimationController(vsync: this, duration: const Duration(milliseconds: 700), value: 1);
-  @override
-  void didUpdateWidget(Pulse old) {
-    super.didUpdateWidget(old);
-    if (widget.active != old.active) {
-      if (widget.active && !Prefs.reduceMotion) {
-        c.forward(from: 0);
-      } else {
-        c.value = 1;
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    c.dispose();
-    super.dispose();
-  }
-
+class SwitchRow extends StatelessWidget {
+  const SwitchRow({super.key, required this.title, required this.note, required this.value, required this.onChanged});
+  final String title, note;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return AnimatedBuilder(
-      animation: c,
-      builder: (_, __) => CustomPaint(size: const Size(200, 72), painter: _PulsePainter(widget.active, Curves.easeOutCubic.transform(c.value), p)),
-    );
-  }
-}
-
-class _PulsePainter extends CustomPainter {
-  _PulsePainter(this.active, this.t, this.p);
-  final bool active;
-  final double t;
-  final Pal p;
-  static const pts = [Offset(318, 470), Offset(414, 470), Offset(458, 372), Offset(522, 566), Offset(580, 416), Offset(618, 470), Offset(706, 470)];
-
-  @override
-  void paint(Canvas canvas, Size s) {
-    final minX = pts.map((e) => e.dx).reduce(math.min), maxX = pts.map((e) => e.dx).reduce(math.max);
-    final minY = pts.map((e) => e.dy).reduce(math.min), maxY = pts.map((e) => e.dy).reduce(math.max);
-    final scale = math.min((s.width - 12) / (maxX - minX), (s.height - 12) / (maxY - minY));
-    final ox = (s.width - (maxX - minX) * scale) / 2 - minX * scale, oy = (s.height - (maxY - minY) * scale) / 2 - minY * scale;
-    final scaled = [for (final e in pts) Offset(e.dx * scale + ox, e.dy * scale + oy)];
-    final progress = t * (scaled.length - 1);
-    final whole = progress.floor();
-    final path = Path()..moveTo(scaled[0].dx, scaled[0].dy);
-    for (var i = 1; i <= whole && i < scaled.length; i++) {
-      path.lineTo(scaled[i].dx, scaled[i].dy);
-    }
-    if (whole < scaled.length - 1) {
-      final a = scaled[whole], b = scaled[whole + 1], f = progress - whole;
-      path.lineTo(a.dx + (b.dx - a.dx) * f, a.dy + (b.dy - a.dy) * f);
-    }
-    Paint line(Color c, double w) => Paint()..color = c..style = PaintingStyle.stroke..strokeWidth = w..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round;
-    if (active) canvas.drawPath(path, line(Color.lerp(p.panel, p.good, 0.2)!, 10));
-    canvas.drawPath(path, line(active ? p.good : Color.lerp(p.muted, p.panel, 0.45)!, 4));
-  }
-
-  @override
-  bool shouldRepaint(_PulsePainter o) => o.t != t || o.active != active || o.p != p;
-}
-
-class Ring extends StatelessWidget {
-  const Ring(this.value, {super.key, this.size = 82});
-  final double value;
-  final double size;
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(end: value.clamp(0, 100).toDouble()),
-      duration: motion(650), curve: Curves.easeOutCubic,
-      builder: (_, v, __) => CustomPaint(
-        size: Size(size, size), painter: _RingPainter(v, p),
-        child: SizedBox(width: size, height: size, child: Center(child: Text('${v.round()}%', style: displayStyle(size * 0.3, color: p.text)))),
+    return Row(children: [
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 3),
+          Text(note, style: TextStyle(fontSize: 12.5, color: p.muted, height: 1.35)),
+        ]),
       ),
-    );
+      const SizedBox(width: 16),
+      Switch(value: value, onChanged: onChanged),
+    ]);
   }
 }
 
-class _RingPainter extends CustomPainter {
-  _RingPainter(this.v, this.p);
-  final double v;
-  final Pal p;
-  @override
-  void paint(Canvas canvas, Size s) {
-    const t = 9.0;
-    final rect = Rect.fromLTWH(t / 2 + 2, t / 2 + 2, s.width - t - 4, s.height - t - 4);
-    canvas.drawArc(rect, 0, math.pi * 2, false, Paint()..color = p.line..style = PaintingStyle.stroke..strokeWidth = t);
-    if (v > 0.3) {
-      final c = v < 60 ? p.good : (v < 85 ? p.warn : p.bad);
-      canvas.drawArc(rect, -math.pi / 2, math.pi * 2 * math.min(0.9999, v / 100), false,
-          Paint()..color = c..style = PaintingStyle.stroke..strokeWidth = t);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter o) => o.v != v || o.p != p;
-}
-
-/// A scrolling two-series line chart (download / upload).
-class Spark extends StatelessWidget {
-  const Spark({super.key, required this.a, required this.b, this.height = 56});
-  final List<double> a, b;
-  final double height;
-  @override
-  Widget build(BuildContext context) =>
-      CustomPaint(size: Size(double.infinity, height), painter: _SparkPainter(a, b, context.pal));
-}
-
-class _SparkPainter extends CustomPainter {
-  _SparkPainter(this.a, this.b, this.p);
-  final List<double> a, b;
-  final Pal p;
-  static const history = 60;
-  @override
-  void paint(Canvas canvas, Size s) {
-    canvas.drawLine(Offset(0, s.height - 1), Offset(s.width, s.height - 1), Paint()..color = p.line);
-    final top = math.max(1.0, math.max(a.fold(0.0, math.max), b.fold(0.0, math.max)));
-    void series(List<double> d, Color c) {
-      if (d.length < 2) return;
-      final pts = [
-        for (var i = 0; i < d.length; i++) Offset(s.width * (history - d.length + i) / (history - 1), 4 + (s.height - 8) * (1 - d[i] / top))
-      ];
-      final fill = Path()..moveTo(pts.first.dx, s.height - 1);
-      for (final o in pts) {
-        fill.lineTo(o.dx, o.dy);
-      }
-      fill.lineTo(pts.last.dx, s.height - 1);
-      canvas.drawPath(fill, Paint()..color = Color.lerp(p.panel, c, 0.14)!);
-      final line = Path()..moveTo(pts.first.dx, pts.first.dy);
-      for (final o in pts.skip(1)) {
-        line.lineTo(o.dx, o.dy);
-      }
-      canvas.drawPath(line, Paint()..color = c..style = PaintingStyle.stroke..strokeWidth = 2..strokeJoin = StrokeJoin.round);
-    }
-
-    series(a, p.series2);
-    series(b, p.series1);
-  }
-
-  @override
-  bool shouldRepaint(_SparkPainter o) => true;
-}
+// ---------- placeholders while something loads ----------
 
 /// One clock for every placeholder on screen, so they all sweep in step.
 /// It only ticks while at least one [Skeleton] is showing.
@@ -439,7 +341,7 @@ class _Sweep extends GradientTransform {
   Matrix4? transform(Rect bounds, {TextDirection? textDirection}) => Matrix4.translationValues(bounds.width * slide, 0, 0);
 }
 
-/// A shimmering placeholder while something loads. [w] may be [double.infinity] inside a bounded parent.
+/// A shimmering placeholder. [w] and [h] may be [double.infinity] inside a bounded parent.
 /// With "Reduce motion" on it is a plain, still block.
 class Skeleton extends StatelessWidget {
   const Skeleton(this.w, this.h, {super.key, this.radius = 6});
@@ -479,33 +381,11 @@ class Loadable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnimatedSwitcher(
-        duration: motion(260),
+        duration: motion(280),
         layoutBuilder: (current, previous) => Stack(
           alignment: Alignment.topCenter, fit: StackFit.passthrough,
           children: [...previous, if (current != null) current],
         ),
         child: KeyedSubtree(key: ValueKey<bool>(loading), child: loading ? skeleton : child),
       );
-}
-
-class SwitchRow extends StatelessWidget {
-  const SwitchRow({super.key, required this.title, required this.note, required this.value, required this.onChanged});
-  final String title, note;
-  final bool value;
-  final ValueChanged<bool>? onChanged;
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    return Row(children: [
-      Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 2),
-          Text(note, style: TextStyle(fontSize: 12, color: p.muted)),
-        ]),
-      ),
-      const SizedBox(width: 16),
-      Switch(value: value, onChanged: onChanged),
-    ]);
-  }
 }

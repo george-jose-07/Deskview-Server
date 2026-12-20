@@ -10,8 +10,10 @@ import '../services/alert_engine.dart';
 import '../services/live_monitor.dart';
 import '../services/usage_store.dart';
 import 'charts.dart';
+import 'bento.dart';
 import 'controls.dart';
 import 'monitor_panels.dart';
+import 'motion.dart';
 import 'page_frame.dart';
 import 'widgets.dart';
 
@@ -171,104 +173,126 @@ class _MetricDetailState extends State<MetricDetail> {
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _switcher(context),
-          const SizedBox(height: 14),
-          _hero(context),
-          const SizedBox(height: 14),
-          _history(context),
-          const SizedBox(height: 14),
-          ..._extras(context),
-          if (spec.alertKey != null) ...[const SizedBox(height: 14), _alerts(context)],
+          const SizedBox(height: Dv.gap),
+          // keyed by reading: switching readings rebuilds the grid and the cards build up again
+          Bento(key: ValueKey(id), [
+            BentoTile(_hero(context), w: 4, m: 6),
+            BentoTile(_liveGraphTile(context), w: 8, m: 6),
+            for (final t in _tiles(context)) BentoTile(t, w: 3, m: 3, n: 1, rows: 1),
+            BentoTile(_history(context), w: 12, rows: 3),
+            ..._extras(context),
+            if (spec.alertKey != null) BentoTile(_alerts(context), w: 12),
+          ]),
         ]),
       ),
     );
   }
 
+  /// The five readings as equal buttons. The open one is highlighted.
   Widget _switcher(BuildContext context) {
     final p = context.pal;
-    return Wrap(spacing: 8, runSpacing: 8, children: [
-      for (final s in _specs)
-        Builder(builder: (context) {
-          final selected = s.id == id;
-          final hot = s.alertKey != null && mon.alerting.contains(s.alertKey);
-          return Semantics(
-            button: true, selected: selected, label: s.title, excludeSemantics: true,
-            child: InkWell(
-              onTap: () => setState(() {
-                id = s.id;
-                side = 0;
-              }),
-              borderRadius: BorderRadius.circular(12),
-              child: AnimatedContainer(
-                duration: motion(160),
-                padding: const EdgeInsets.fromLTRB(12, 8, 14, 8),
-                decoration: BoxDecoration(
-                  color: selected ? p.accentSoft : p.panel,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: selected ? p.accent : p.line, width: selected ? 1.5 : 1),
+    return LayoutBuilder(builder: (context, box) {
+      final cols = box.maxWidth >= 760 ? 5 : (box.maxWidth >= 450 ? 3 : 2);
+      return EqualGrid(
+        columns: cols, height: 56,
+        children: [
+          for (final s in _specs)
+            Builder(builder: (context) {
+              final selected = s.id == id;
+              final hot = s.alertKey != null && mon.alerting.contains(s.alertKey);
+              return Semantics(
+                button: true, selected: selected, label: s.title, excludeSemantics: true,
+                child: InkWell(
+                  onTap: () => setState(() {
+                    id = s.id;
+                    side = 0;
+                  }),
+                  borderRadius: BorderRadius.circular(Dv.radiusInner + 2),
+                  child: AnimatedContainer(
+                    duration: motion(200), curve: Curves.easeOut,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: selected ? p.accentSoft : p.panel,
+                      borderRadius: BorderRadius.circular(Dv.radiusInner + 2),
+                      border: Border.all(color: selected ? p.accent : p.line, width: selected ? 1.5 : 1),
+                    ),
+                    child: Row(children: [
+                      Icon(s.icon, size: 18, color: hot ? p.bad : (selected ? p.accent : p.muted)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: selected ? FontWeight.w700 : FontWeight.w500, color: selected ? p.text : p.muted)),
+                          Text(_liveText(s.id), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: hot ? p.bad : p.muted, fontWeight: hot ? FontWeight.w700 : FontWeight.w400)),
+                        ]),
+                      ),
+                      if (hot) Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: p.bad)),
+                    ]),
+                  ),
                 ),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(s.icon, size: 17, color: selected ? p.accent : p.muted),
-                  const SizedBox(width: 8),
-                  Text(s.title, style: TextStyle(fontWeight: selected ? FontWeight.w700 : FontWeight.w500, color: selected ? p.text : p.muted)),
-                  const SizedBox(width: 10),
-                  Text(_liveText(s.id), style: TextStyle(fontSize: 12.5, color: hot ? p.bad : p.muted, fontWeight: hot ? FontWeight.w700 : FontWeight.w400)),
-                  if (hot) ...[const SizedBox(width: 6), Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle, color: p.bad))],
-                ]),
-              ),
-            ),
-          );
-        }),
-    ]);
+              );
+            }),
+        ],
+      );
+    });
   }
 
-  // ---------- the top panel: big number, stats, live graph ----------
+  // ---------- the big number and the last hour ----------
+
+  (double?, String Function(double)) get _liveNumber => switch (id) {
+        'cpu' => (mon.cpu, (double v) => '${v.round()}%'),
+        'gpu' => (mon.hasGpu ? mon.gpu : null, (double v) => '${v.round()}%'),
+        'ram' => (mon.ram, (double v) => '${v.round()}%'),
+        'disk' => (mon.disk, (double v) => '${v.round()}%'),
+        _ => (mon.netDown, formatSpeed),
+      };
 
   Widget _hero(BuildContext context) {
     final p = context.pal;
     final limit = spec.alertKey != null && Prefs.alertOn(spec.alertKey!) ? Prefs.limitOf(spec.alertKey!) : null;
     final hot = spec.alertKey != null && mon.alerting.contains(spec.alertKey);
-    final big = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(_liveText(id), style: displayStyle(id == 'net' ? 52 : 68, color: hot ? p.bad : p.text)),
-      const SizedBox(height: 6),
-      hot
-          ? DvChip('Above your $limit% limit', kind: 'bad', dot: true)
-          : Text(id == 'net' ? 'download right now' : 'right now', style: TextStyle(color: p.muted, fontSize: 12.5)),
-    ]);
-    final tiles = Wrap(spacing: 10, runSpacing: 10, children: _tiles(context));
-
-    return Panel(
-      padding: 18,
+    final (value, format) = _liveNumber;
+    final style = displayStyle(id == 'net' ? 56 : 76, color: hot ? p.bad : p.text);
+    return Tile(
       edge: hot ? p.bad : null,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        LayoutBuilder(builder: (context, c) {
-          if (c.maxWidth >= 760) {
-            return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-              SizedBox(width: 230, child: big),
-              Expanded(child: tiles),
-            ]);
-          }
-          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [big, const SizedBox(height: 14), tiles]);
-        }),
-        const SizedBox(height: 16),
-        Text('Last hour, from the saved readings', style: TextStyle(fontSize: 12, color: p.muted)),
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(spec.title, style: TextStyle(color: p.muted, fontSize: 13)),
         const SizedBox(height: 4),
-        _liveGraph(context, limit),
+        FittedBox(
+          fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+          child: value == null ? Text('--', style: style) : CountText(value, format: format, style: style),
+        ),
+        const SizedBox(height: 8),
+        hot
+            ? DvChip('Above your $limit% limit', kind: 'bad', dot: true)
+            : Text(id == 'net' ? 'download right now' : 'right now', style: TextStyle(color: p.muted, fontSize: 12.5)),
       ]),
     );
   }
 
-  Widget _liveGraph(BuildContext context, int? limit) {
+  Widget _liveGraphTile(BuildContext context) {
     final p = context.pal;
+    final limit = spec.alertKey != null && Prefs.alertOn(spec.alertKey!) ? Prefs.limitOf(spec.alertKey!) : null;
     const n = LiveMonitor.recentMax; // the last hour of saved readings
     List<double> v(String k) => mon.series(k, last: n);
     final lim = limit?.toDouble();
-    return switch (id) {
-      'cpu' => LineGraph(series: [GraphSeries(v('cpu'), p.accent)], maxY: 100, label: (x) => '100%', height: 120, limit: lim, history: n),
-      'gpu' => LineGraph(series: [GraphSeries(v('gpu'), p.series1)], maxY: 100, label: (x) => '100%', height: 120, limit: lim, history: n),
-      'ram' => LineGraph(series: [GraphSeries(v('ram'), p.good)], maxY: 100, label: (x) => '100%', height: 120, limit: lim, history: n),
-      'disk' => LineGraph(series: [GraphSeries(v('disk_read'), p.series2), GraphSeries(v('disk_write'), p.series1)], minTop: 1048576, label: formatSpeed, height: 120, history: n),
-      _ => LineGraph(series: [GraphSeries(v('net_down'), p.series2), GraphSeries(v('net_up'), p.series1)], minTop: 102400, label: formatSpeed, height: 120, history: n),
+    final Widget graph = switch (id) {
+      'cpu' => LineGraph(series: [GraphSeries(v('cpu'), p.accent)], maxY: 100, label: (x) => '100%', limit: lim, history: n),
+      'gpu' => LineGraph(series: [GraphSeries(v('gpu'), p.series1)], maxY: 100, label: (x) => '100%', limit: lim, history: n),
+      'ram' => LineGraph(series: [GraphSeries(v('ram'), p.good)], maxY: 100, label: (x) => '100%', limit: lim, history: n),
+      'disk' => LineGraph(series: [GraphSeries(v('disk_read'), p.series2), GraphSeries(v('disk_write'), p.series1)], minTop: 1048576, label: formatSpeed, history: n),
+      _ => LineGraph(series: [GraphSeries(v('net_down'), p.series2), GraphSeries(v('net_up'), p.series1)], minTop: 102400, label: formatSpeed, history: n),
     };
+    return Tile(
+      icon: Icons.show_chart_rounded, title: 'Last hour', iconColor: _color(p),
+      trailing: id == 'disk' || id == 'net'
+          ? Row(mainAxisSize: MainAxisSize.min, children: [
+              LegendDot(p.series2, id == 'disk' ? 'Read' : 'Download'),
+              const SizedBox(width: 14),
+              LegendDot(p.series1, id == 'disk' ? 'Write' : 'Upload'),
+            ])
+          : Text('from the saved readings', style: TextStyle(fontSize: 12, color: p.muted)),
+      child: graph,
+    );
   }
 
   List<Widget> _tiles(BuildContext context) {
@@ -299,10 +323,10 @@ class _MetricDetailState extends State<MetricDetail> {
     final two = id == 'disk' ? 'Write' : 'Up';
     String f(MetricStats? s, double Function(MetricStats) pick) => s == null ? '--' : formatSpeed(pick(s));
     return [
-      StatTile(label: '$one average', value: f(a, (s) => s.avg), width: 170),
-      StatTile(label: '$one peak', value: f(a, (s) => s.peak), note: peakNote(a), width: 170),
-      StatTile(label: '$two average', value: f(b, (s) => s.avg), width: 170),
-      StatTile(label: '$two peak', value: f(b, (s) => s.peak), note: peakNote(b), width: 170),
+      StatTile(label: '$one average', value: f(a, (s) => s.avg)),
+      StatTile(label: '$one peak', value: f(a, (s) => s.peak), note: peakNote(a)),
+      StatTile(label: '$two average', value: f(b, (s) => s.avg)),
+      StatTile(label: '$two peak', value: f(b, (s) => s.peak), note: peakNote(b)),
     ];
   }
 
@@ -315,20 +339,22 @@ class _MetricDetailState extends State<MetricDetail> {
     final alertKey = spec.alertKey;
     final limit = alertKey != null && Prefs.alertOn(alertKey) ? Prefs.limitOf(alertKey).toDouble() : null;
     final perHour = range == 0;
+    final b0 = buckets;
+    final hasData = s != null && !s.isEmpty && b0 != null;
 
     Widget body;
     if (loading && s == null) {
-      body = const Skeleton(double.infinity, 170, radius: 10);
-    } else if (s == null || s.isEmpty || buckets == null) {
+      body = const Skeleton(double.infinity, double.infinity, radius: 10);
+    } else if (s == null || s.isEmpty || b0 == null) {
       body = Prefs.recordHistory
           ? const EmptyNote('Nothing recorded for this period yet', 'DeskView saves a reading every 10 seconds, even with the window closed. Averages and peaks show up after the first minute.', icon: Icons.hourglass_empty_rounded)
           : EmptyNote(
               'History recording is off', 'Turn it on to see averages and peaks over time.', icon: Icons.pause_circle_outline_rounded,
-              action: DvButton('Open data settings', () => widget.app.openSettings(tab: 3), kind: 'primary', height: 34),
+              action: DvButton('Open data settings', () => widget.app.openSettings(tab: 3), kind: 'primary', size: DvSize.sm),
             );
     } else {
       body = BucketChart(
-        buckets: buckets,
+        buckets: b0,
         color: _color(p),
         format: _fmt,
         maxY: _isPercent ? 100 : null,
@@ -336,31 +362,34 @@ class _MetricDetailState extends State<MetricDetail> {
         title: (b) => perHour ? whenText(b.start) : '${weekdayText(b.start)} ${dateText(b.start)}',
         xLabel: (i) {
           if (perHour) return i % 6 == 0 ? '${i.toString().padLeft(2, '0')}:00' : '';
-          if (range == 1) return weekdayText(buckets[i].start);
-          return i % 5 == 0 ? dateText(buckets[i].start) : '';
+          if (range == 1) return weekdayText(b0[i].start);
+          return i % 5 == 0 ? dateText(b0[i].start) : '';
         },
       );
     }
 
-    return Panel(
-      padding: 18,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Expanded(child: SectionTitle(Icons.bar_chart_rounded, 'History')),
-          if (id == 'disk' || id == 'net')
-            DvSegments<int>(
+    return Tile(
+      icon: Icons.bar_chart_rounded, title: 'History', iconColor: _color(p),
+      trailing: id == 'disk' || id == 'net'
+          ? DvSegments<int>(
               options: [(0, id == 'disk' ? 'Read' : 'Download'), (1, id == 'disk' ? 'Write' : 'Upload')],
               value: side, onChanged: (v) => setState(() => side = v),
+            )
+          : null,
+      child: Column(children: [
+        Expanded(child: body),
+        if (hasData) ...[
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 34,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Text(
+                '${perHour ? 'Each bar is one hour' : 'Each bar is one day'}. The solid bar is the average and the cap is the highest reading.'
+                '${id == 'net' ? ' About ${formatBytes(s!.downBytes)} downloaded and ${formatBytes(s.upBytes)} uploaded in this period.' : ''}',
+                maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.muted, height: 1.4),
+              ),
             ),
-        ]),
-        const SizedBox(height: 6),
-        body,
-        if (s != null && !s.isEmpty) ...[
-          const SizedBox(height: 10),
-          Text(
-            '${perHour ? 'Each bar is one hour' : 'Each bar is one day'}. The solid bar is the average and the cap is the highest reading.'
-            '${id == 'net' ? ' About ${formatBytes(s.downBytes)} downloaded and ${formatBytes(s.upBytes)} uploaded in this period.' : ''}',
-            style: TextStyle(fontSize: 12, color: p.muted, height: 1.4),
           ),
         ],
       ]),
@@ -369,27 +398,38 @@ class _MetricDetailState extends State<MetricDetail> {
 
   // ---------- extras that belong to one reading ----------
 
-  List<Widget> _extras(BuildContext context) {
+  List<BentoTile> _extras(BuildContext context) {
     switch (id) {
       case 'cpu':
-        return [const TwoUp(ThreadsPanel(), TopProgramsPanel(memory: false))];
+        return [const BentoTile(ThreadsPanel(), w: 6, m: 6), const BentoTile(TopProgramsPanel(memory: false), w: 6, m: 6)];
       case 'gpu':
-        return [_gpuPanel(context)];
+        return [BentoTile(_gpuPanel(context), w: 12, rows: 2)];
       case 'ram':
-        return [TwoUp(_memoryPanel(context), const TopProgramsPanel(memory: true))];
+        return [BentoTile(_memoryPanel(context), w: 6, m: 6), const BentoTile(TopProgramsPanel(memory: true), w: 6, m: 6)];
       case 'disk':
-        return [const DrivesPanel()];
+        return [const BentoTile(DrivesPanel(), w: 12)];
       default:
-        return [_networkPanel(context)];
+        return [BentoTile(_networkPanel(context), w: 12)];
     }
   }
 
   num? _n(Object? v) => v is num ? v : null;
 
+  /// One small readout: label, value, and a note. Used in grids of equal cells.
+  Widget _readout(Pal p, String label, String value, {String? note}) => Column(
+        mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: TextStyle(fontSize: 12, color: p.muted)),
+          const SizedBox(height: 2),
+          Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          if (note != null && note.isNotEmpty) Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: p.muted)),
+        ],
+      );
+
   Widget _gpuPanel(BuildContext context) {
     final p = context.pal;
     if (!mon.hasGpu) {
-      return const Panel(child: EmptyNote('No GPU numbers', 'Live GPU readings need an NVIDIA graphics card and its driver.', icon: Icons.developer_board_off_rounded));
+      return const Tile(child: EmptyNote('No GPU numbers', 'Live GPU readings need an NVIDIA graphics card and its driver.', icon: Icons.developer_board_off_rounded));
     }
     final hw = mon.gpuHw ?? const <String, dynamic>{};
     final temp = _n(hw['temp_c']), tempMax = _n(hw['temp_limit_c']), power = _n(hw['power_w']), powerMax = _n(hw['power_limit_w']);
@@ -398,33 +438,22 @@ class _MetricDetailState extends State<MetricDetail> {
     final throttle = '${hw['throttle'] ?? ''}';
     final s = sum?.stats;
     final tempAvg = s?['gpu_temp'], powerAvg = s?['gpu_power'];
-
-    Widget row(String label, String value, {String? note}) => InfoRow(
-          label,
-          Row(children: [
-            Text(value, style: const TextStyle(fontSize: 13)),
-            if (note != null) ...[const SizedBox(width: 10), Text(note, style: TextStyle(fontSize: 12, color: p.muted))],
-          ]),
-          labelWidth: 150,
-        );
-
-    return Panel(
-      padding: 18,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const SectionTitle(Icons.thermostat_rounded, 'Graphics card'),
-        if (throttle.isNotEmpty)
-          Padding(padding: const EdgeInsets.only(bottom: 8), child: DvChip('Slowed down by $throttle', kind: 'warn', dot: true)),
-        if (temp != null)
-          row('Temperature', '${temp.round()} °C',
-              note: [if (tempMax != null) 'limit ${tempMax.round()} °C', if (tempAvg != null) 'average ${tempAvg.avg.round()}, peak ${tempAvg.peak.round()}'].join(', ')),
-        if (power != null)
-          row('Power', '${power.toStringAsFixed(0)} W',
-              note: [if (powerMax != null) 'limit ${powerMax.round()} W', if (powerAvg != null) 'average ${powerAvg.avg.round()}, peak ${powerAvg.peak.round()}'].join(', ')),
-        if (used != null && total != null) row('Video memory', '${used.toStringAsFixed(1)} of ${total.toStringAsFixed(0)} GB'),
-        if (core != null) row('Core clock', '${core.round()} MHz', note: coreMax != null ? 'up to ${coreMax.round()} MHz' : null),
-        if (mem != null) row('Memory clock', '${mem.round()} MHz', note: memMax != null ? 'up to ${memMax.round()} MHz' : null),
-        if (fan != null) row('Fan', '${fan.round()}%'),
-      ]),
+    final cells = <Widget>[
+      if (temp != null)
+        _readout(p, 'Temperature', '${temp.round()} °C',
+            note: [if (tempMax != null) 'limit ${tempMax.round()}', if (tempAvg != null) 'avg ${tempAvg.avg.round()}, peak ${tempAvg.peak.round()}'].join(', ')),
+      if (power != null)
+        _readout(p, 'Power', '${power.toStringAsFixed(0)} W',
+            note: [if (powerMax != null) 'limit ${powerMax.round()}', if (powerAvg != null) 'avg ${powerAvg.avg.round()}, peak ${powerAvg.peak.round()}'].join(', ')),
+      if (used != null && total != null) _readout(p, 'Video memory', '${used.toStringAsFixed(1)} of ${total.toStringAsFixed(0)} GB'),
+      if (core != null) _readout(p, 'Core clock', '${core.round()} MHz', note: coreMax != null ? 'up to ${coreMax.round()} MHz' : null),
+      if (mem != null) _readout(p, 'Memory clock', '${mem.round()} MHz', note: memMax != null ? 'up to ${memMax.round()} MHz' : null),
+      if (fan != null) _readout(p, 'Fan', '${fan.round()}%'),
+    ];
+    return Tile(
+      icon: Icons.thermostat_rounded, title: 'Graphics card', iconColor: p.series1,
+      trailing: throttle.isEmpty ? null : DvChip('Slowed down by $throttle', kind: 'warn', dot: true, small: true),
+      child: SingleChildScrollView(child: EqualGrid(minCellWidth: 200, height: 62, children: cells)),
     );
   }
 
@@ -432,31 +461,33 @@ class _MetricDetailState extends State<MetricDetail> {
     final p = context.pal;
     final free = (mon.ramTotalGb - mon.ramUsedGb).clamp(0, double.infinity);
     final used = sum?.stats['ram_used'];
-    return Panel(
-      padding: 16,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const SectionTitle(Icons.sd_storage_rounded, 'Memory'),
-        UsageBar(mon.ram, height: 8),
-        const SizedBox(height: 12),
-        InfoRow.text('In use', '${mon.ramUsedGb.toStringAsFixed(1)} GB'),
-        InfoRow.text('Available', '${free.toStringAsFixed(1)} GB'),
-        InfoRow.text('Installed', '${mon.ramTotalGb.toStringAsFixed(0)} GB'),
-        if (used != null) Text('In this period it averaged ${used.avg.toStringAsFixed(1)} GB and peaked at ${used.peak.toStringAsFixed(1)} GB.', style: TextStyle(fontSize: 12, color: p.muted)),
-      ]),
+    return Tile(
+      icon: Icons.sd_storage_rounded, title: 'Memory', iconColor: p.good,
+      child: SingleChildScrollView(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          UsageBar(mon.ram, height: 8),
+          const SizedBox(height: 8),
+          InfoRow.text('In use', '${mon.ramUsedGb.toStringAsFixed(1)} GB'),
+          InfoRow.text('Available', '${free.toStringAsFixed(1)} GB'),
+          InfoRow.text('Installed', '${mon.ramTotalGb.toStringAsFixed(0)} GB'),
+          if (used != null) Text('In this period it averaged ${used.avg.toStringAsFixed(1)} GB and peaked at ${used.peak.toStringAsFixed(1)} GB.', style: TextStyle(fontSize: 12, color: p.muted)),
+        ]),
+      ),
     );
   }
 
   Widget _networkPanel(BuildContext context) {
-    return Panel(
-      padding: 16,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const SectionTitle(Icons.swap_vert_rounded, 'Right now'),
-        InfoRow.text('Download', formatSpeed(mon.netDown)),
-        InfoRow.text('Upload', formatSpeed(mon.netUp)),
-        InfoRow.text('Since DeskView started', '${formatBytes(mon.sessionDown)} down, ${formatBytes(mon.sessionUp)} up'),
-        const SizedBox(height: 6),
-        Align(alignment: Alignment.centerLeft, child: DvButton('Open network tools', () => widget.app.navigate(NavPage.network), kind: 'link', height: 32)),
-      ]),
+    final p = context.pal;
+    return Tile(
+      icon: Icons.swap_vert_rounded, title: 'Right now', iconColor: p.series2,
+      trailing: DvButton('Open network tools', () => widget.app.navigate(NavPage.network), kind: 'link', size: DvSize.sm),
+      child: SingleChildScrollView(
+        child: EqualGrid(minCellWidth: 200, height: 62, children: [
+          _readout(p, 'Download', formatSpeed(mon.netDown)),
+          _readout(p, 'Upload', formatSpeed(mon.netUp)),
+          _readout(p, 'Since DeskView started', '${formatBytes(mon.sessionDown)} down', note: '${formatBytes(mon.sessionUp)} up'),
+        ]),
+      ),
     );
   }
 
@@ -468,24 +499,20 @@ class _MetricDetailState extends State<MetricDetail> {
     final on = Prefs.alertOn(key);
     final w = _window();
     final list = incidents.where((i) => i.metric == key && !i.time.isBefore(w.from)).take(6).toList();
-    return Panel(
-      padding: 18,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Expanded(child: SectionTitle(Icons.notifications_active_rounded, 'Alerts')),
-          Text(on ? 'Alert above ${Prefs.limitOf(key)}%' : 'Alerts are off', style: TextStyle(fontSize: 12.5, color: p.muted)),
-          const SizedBox(width: 8),
-          DvButton('Change limit', () => widget.app.openSettings(tab: 2), kind: 'link', height: 32),
-        ]),
-        if (list.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: Text(on ? 'No alerts in this period. ${alertNames[key]} has stayed under its limit.' : 'Turn the limit on in Settings to be told when ${alertNames[key]} gets too high.',
-                style: TextStyle(color: p.muted, fontSize: 13)),
-          )
-        else
-          for (final i in list) AlertLine(i),
+    return Tile(
+      icon: Icons.notifications_active_rounded, title: 'Alerts', iconColor: p.warn,
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        Flexible(child: Text(on ? 'Alert above ${Prefs.limitOf(key)}%' : 'Alerts are off', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: p.muted))),
+        const SizedBox(width: 6),
+        DvButton('Change limit', () => widget.app.openSettings(tab: 2), kind: 'link', size: DvSize.sm),
       ]),
+      child: list.isEmpty
+          ? EmptyNote(
+              on ? 'No alerts in this period' : 'Alerts are off',
+              on ? '${alertNames[key]} has stayed under its limit.' : 'Turn the limit on in Settings to be told when ${alertNames[key]} gets too high.',
+              icon: on ? Icons.check_circle_outline_rounded : Icons.notifications_off_outlined,
+            )
+          : ListView(padding: EdgeInsets.zero, children: [for (final i in list) AlertLine(i)]),
     );
   }
 }

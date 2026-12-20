@@ -15,17 +15,18 @@ class GraphSeries {
 /// A filled line graph of the last [history] samples. With [maxY] set (for example 100 for a
 /// percentage) the scale is fixed, otherwise it grows and shrinks with the data (never below [minTop]).
 class LineGraph extends StatelessWidget {
-  const LineGraph({super.key, required this.series, this.maxY, this.minTop = 1, this.height = 96, this.label, this.history = 60, this.limit});
+  const LineGraph({super.key, required this.series, this.maxY, this.minTop = 1, this.height, this.label, this.history = 60, this.limit});
   final List<GraphSeries> series;
   final double? maxY;
-  final double minTop, height;
+  final double minTop;
+  final double? height; // null: fill the space it is given (inside a card)
   final String Function(double)? label;
   final int history;
   final double? limit; // draws a dashed line where an alert starts (same unit as the values)
 
   @override
   Widget build(BuildContext context) => SizedBox(
-        height: height, width: double.infinity,
+        height: height ?? double.infinity, width: double.infinity,
         child: CustomPaint(painter: _GraphPainter(series, maxY, minTop, label, history, context.pal, limit)),
       );
 }
@@ -96,12 +97,11 @@ class _GraphPainter extends CustomPainter {
         for (var i = 0; i < n; i++) Offset(size.width * (history - n + i) / (history - 1), yOf(s.values[i])),
       ];
       final baseline = padTop + h;
-      final fill = Path()..moveTo(pts.first.dx, baseline);
-      for (final o in pts) {
-        fill.lineTo(o.dx, o.dy);
-      }
-      fill.lineTo(pts.last.dx, baseline);
-      fill.close();
+      final line = _smooth(pts);
+      final fill = Path.from(line)
+        ..lineTo(pts.last.dx, baseline)
+        ..lineTo(pts.first.dx, baseline)
+        ..close();
       canvas.drawPath(
         fill,
         Paint()
@@ -110,14 +110,22 @@ class _GraphPainter extends CustomPainter {
             colors: [s.color.withAlpha(90), s.color.withAlpha(6)],
           ).createShader(Rect.fromLTWH(0, padTop, size.width, h)),
       );
-      final line = Path()..moveTo(pts.first.dx, pts.first.dy);
-      for (final o in pts.skip(1)) {
-        line.lineTo(o.dx, o.dy);
-      }
       canvas.drawPath(line, Paint()..color = s.color..style = PaintingStyle.stroke..strokeWidth = 2..strokeJoin = StrokeJoin.round..strokeCap = StrokeCap.round);
+      canvas.drawCircle(pts.last, 7, Paint()..color = s.color.withValues(alpha: 0.18));
       canvas.drawCircle(pts.last, 4, Paint()..color = p.panel);
       canvas.drawCircle(pts.last, 2.6, Paint()..color = s.color);
     }
+  }
+
+  /// A line through [pts] with the corners rounded off.
+  static Path _smooth(List<Offset> pts) {
+    final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (var i = 1; i < pts.length - 1; i++) {
+      final mid = Offset((pts[i].dx + pts[i + 1].dx) / 2, (pts[i].dy + pts[i + 1].dy) / 2);
+      path.quadraticBezierTo(pts[i].dx, pts[i].dy, mid.dx, mid.dy);
+    }
+    path.lineTo(pts.last.dx, pts.last.dy);
+    return path;
   }
 
   @override
@@ -135,16 +143,52 @@ class UsageBar extends StatelessWidget {
     final p = context.pal;
     final v = value.clamp(0.0, 100.0).toDouble();
     final c = color ?? (v < 60 ? p.good : (v < 85 ? p.warn : p.bad));
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(height / 2),
-      child: Container(
-        height: height, color: p.line,
-        child: TweenAnimationBuilder<double>(
-          tween: Tween<double>(end: v / 100),
-          duration: motion(400), curve: Curves.easeOutCubic,
-          builder: (_, f, __) => FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: f, child: Container(color: c)),
-        ),
-      ),
+
+    const bw = 1.0; // border width
+    final r = height / 2;
+    final innerR = (r - bw).clamp(0.0, r).toDouble();
+
+    return TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: c),
+      duration: motion(400),
+      curve: Curves.easeOut,
+      builder: (_, animColor, __) {
+        final fc = animColor ?? c;
+        return SizedBox(
+          width: double.infinity, // full-width track, no matter the parent
+          height: height,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: p.line, // visible empty track
+              borderRadius: BorderRadius.circular(r),
+              border: Border.all(color: fc.withAlpha(110), width: bw),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(innerR),
+              child: Align(
+                alignment: Alignment.centerLeft, // anchor to the left
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween<double>(end: v / 100),
+                  duration: motion(400),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, f, __) => FractionallySizedBox(
+                    widthFactor: f,
+                    heightFactor: 1,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(innerR),
+                        gradient: LinearGradient(
+                          colors: [fc.withAlpha(170), fc],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -168,7 +212,7 @@ class LegendDot extends StatelessWidget {
 class BucketChart extends StatefulWidget {
   const BucketChart({
     super.key, required this.buckets, required this.color, required this.format, required this.title, required this.xLabel,
-    this.maxY, this.limit, this.height = 170,
+    this.maxY, this.limit, this.height,
   });
   final List<Bucket> buckets;
   final Color color;
@@ -176,7 +220,7 @@ class BucketChart extends StatefulWidget {
   final String Function(Bucket) title; // "Today 14:00"
   final String Function(int index) xLabel; // '' for bars without a label
   final double? maxY, limit;
-  final double height;
+  final double? height; // null: fill the space it is given (inside a card)
 
   @override
   State<BucketChart> createState() => _BucketChartState();
@@ -198,7 +242,7 @@ class _BucketChartState extends State<BucketChart> {
         },
         onExit: (_) => setState(() => hover = null),
         child: SizedBox(
-          height: widget.height, width: double.infinity,
+          height: widget.height ?? double.infinity, width: double.infinity,
           child: CustomPaint(painter: _BucketPainter(widget, hover, p)),
         ),
       );
@@ -285,7 +329,7 @@ class _BucketPainter extends CustomPainter {
       final tp = TextPainter(text: TextSpan(text: text, style: TextStyle(fontSize: 11.5, color: p.text, fontWeight: FontWeight.w600)), textDirection: TextDirection.ltr)..layout();
       final bx = (slot * (hi + 0.5) - tp.width / 2 - 8).clamp(0.0, math.max(0.0, size.width - tp.width - 16)).toDouble();
       final box = RRect.fromRectAndRadius(Rect.fromLTWH(bx, -2, tp.width + 16, tp.height + 8), const Radius.circular(8));
-      canvas.drawRRect(box, Paint()..color = p.panel);
+      canvas.drawRRect(box, Paint()..color = p.raised);
       canvas.drawRRect(box, Paint()..color = p.line..style = PaintingStyle.stroke);
       tp.paint(canvas, Offset(bx + 8, 2));
     }

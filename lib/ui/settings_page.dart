@@ -10,7 +10,9 @@ import '../services/alert_engine.dart';
 import '../services/live_monitor.dart';
 import '../services/usage_store.dart';
 import 'controls.dart';
+import 'bento.dart';
 import 'metric_detail.dart' show AlertLine;
+import 'motion.dart';
 import 'page_frame.dart';
 import 'widgets.dart';
 
@@ -31,8 +33,6 @@ class SettingsPage extends StatelessWidget {
       );
 }
 
-Widget _scroll(Widget child) => SingleChildScrollView(padding: const EdgeInsets.only(right: 6), child: Panel(padding: 22, child: child));
-
 // ---------- Theme ----------
 
 class _ThemeTab extends StatelessWidget {
@@ -42,22 +42,22 @@ class _ThemeTab extends StatelessWidget {
   Widget _modeButton(BuildContext context, String mode, IconData icon, String label) {
     final p = context.pal;
     final sel = Prefs.mode == mode;
-    return Expanded(
+    return Semantics(
+      button: true, selected: sel, label: label, excludeSemantics: true,
       child: InkWell(
         onTap: () => app.setMode(mode),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(Dv.radiusInner),
         child: AnimatedContainer(
-          duration: motion(180),
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          duration: motion(200),
           decoration: BoxDecoration(
             color: sel ? p.accentSoft : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(Dv.radiusInner),
             border: Border.all(color: sel ? p.accent : p.line, width: sel ? 2 : 1),
           ),
-          child: Column(children: [
-            Icon(icon, size: 26, color: sel ? p.accent : p.muted),
-            const SizedBox(height: 4),
-            Text(label, style: TextStyle(fontSize: 12, color: sel ? p.text : p.muted, fontWeight: sel ? FontWeight.bold : FontWeight.normal)),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            AnimatedScale(duration: motion(220), scale: sel ? 1.15 : 1, child: Icon(icon, size: 26, color: sel ? p.accent : p.muted)),
+            const SizedBox(height: 6),
+            Text(label, style: TextStyle(fontSize: 12.5, color: sel ? p.text : p.muted, fontWeight: sel ? FontWeight.w700 : FontWeight.w500)),
           ]),
         ),
       ),
@@ -70,33 +70,44 @@ class _ThemeTab extends StatelessWidget {
     final selected = Prefs.accent == key;
     final theme = accentThemes[key]!;
     final c = theme.of(p.dark);
-    return InkWell(
-      onTap: () => app.setAccent(key),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        width: 118, padding: const EdgeInsets.fromLTRB(9, 9, 9, 6),
-        decoration: BoxDecoration(color: p.panel, borderRadius: BorderRadius.circular(12), border: Border.all(color: selected ? p.accent : p.line, width: selected ? 2 : 1)),
-        child: Column(children: [
-          Container(
-            height: 54, width: double.infinity,
-            decoration: BoxDecoration(color: c.background, borderRadius: BorderRadius.circular(8), border: Border.all(color: c.line)),
-            padding: const EdgeInsets.all(6),
-            child: Container(
-              decoration: BoxDecoration(color: c.panel, borderRadius: BorderRadius.circular(5), border: Border.all(color: c.line)),
-              padding: const EdgeInsets.all(5),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Container(width: 22, height: 5, decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(3))),
-                const SizedBox(height: 6),
-                Container(width: 30, height: 4, decoration: BoxDecoration(color: c.muted, borderRadius: BorderRadius.circular(2))),
+    return Semantics(
+      button: true, selected: selected, label: theme.title, excludeSemantics: true,
+      child: InkWell(
+        onTap: () => app.setAccent(key),
+        borderRadius: BorderRadius.circular(Dv.radiusInner),
+        child: AnimatedContainer(
+          duration: motion(200),
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+          decoration: BoxDecoration(
+            color: p.panel, borderRadius: BorderRadius.circular(Dv.radiusInner),
+            border: Border.all(color: selected ? p.accent : p.line, width: selected ? 2 : 1),
+          ),
+          child: Column(children: [
+            Expanded(
+              child: Container(
+                width: double.infinity, padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(color: c.background, borderRadius: BorderRadius.circular(8), border: Border.all(color: c.line)),
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(color: c.panel, borderRadius: BorderRadius.circular(5), border: Border.all(color: c.line)),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Container(width: 22, height: 5, decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(3))),
+                    const SizedBox(height: 4),
+                    Container(width: 30, height: 4, decoration: BoxDecoration(color: c.muted, borderRadius: BorderRadius.circular(2))),
+                  ]),
+                ),
+              ),
+            ),
+            const SizedBox(height: 5),
+            SizedBox(
+              height: 16,
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                if (selected) ...[Icon(Icons.check_circle_rounded, size: 13, color: p.accent), const SizedBox(width: 4)],
+                Flexible(child: Text(theme.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: selected ? p.text : p.muted, fontWeight: selected ? FontWeight.w700 : FontWeight.w500))),
               ]),
             ),
-          ),
-          const SizedBox(height: 8),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            if (selected) ...[Icon(Icons.check_circle_rounded, size: 14, color: p.accent), const SizedBox(width: 4)],
-            Text(theme.title, style: TextStyle(fontSize: 12, color: selected ? p.text : p.muted, fontWeight: selected ? FontWeight.bold : FontWeight.normal)),
           ]),
-        ]),
+        ),
       ),
     );
   }
@@ -104,46 +115,75 @@ class _ThemeTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return _scroll(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Mode', style: TextStyle(fontWeight: FontWeight.bold)),
-      Padding(
-        padding: const EdgeInsets.only(top: 2, bottom: 12),
-        child: Text('Sun for light, moon for dark. Auto follows Windows.', style: TextStyle(fontSize: 12, color: p.muted)),
-      ),
-      SizedBox(
-        width: 400,
-        child: Row(children: [
-          _modeButton(context, 'light', Icons.light_mode_rounded, 'Light'),
-          const SizedBox(width: 10),
-          _modeButton(context, 'dark', Icons.dark_mode_rounded, 'Dark'),
-          const SizedBox(width: 10),
-          _modeButton(context, 'auto', Icons.brightness_auto_rounded, 'Auto'),
-        ]),
-      ),
-      Padding(padding: const EdgeInsets.symmetric(vertical: 18), child: Divider(height: 1, color: p.line)),
-      const Text('Colour', style: TextStyle(fontWeight: FontWeight.bold)),
-      Padding(
-        padding: const EdgeInsets.only(top: 2, bottom: 12),
-        child: Text(
-          'In light mode each colour is soft and light (light blue, light green...). In dark mode it is deep and dark. '
-          'Default is plain white in light mode and plain black in dark mode.',
-          style: TextStyle(fontSize: 12, color: p.muted),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Bento([
+        BentoTile(
+          Tile(
+            icon: Icons.brightness_6_rounded, title: 'Mode',
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Sun for light, moon for dark. Auto follows Windows.', style: TextStyle(fontSize: 12.5, color: p.muted)),
+              const SizedBox(height: 12),
+              Expanded(
+                child: Row(children: [
+                  Expanded(child: _modeButton(context, 'light', Icons.light_mode_rounded, 'Light')),
+                  const SizedBox(width: 10),
+                  Expanded(child: _modeButton(context, 'dark', Icons.dark_mode_rounded, 'Dark')),
+                  const SizedBox(width: 10),
+                  Expanded(child: _modeButton(context, 'auto', Icons.brightness_auto_rounded, 'Auto')),
+                ]),
+              ),
+            ]),
+          ),
+          w: 5, m: 6,
         ),
-      ),
-      Wrap(spacing: 10, runSpacing: 10, children: [for (final k in accentThemes.keys) _swatch(context, k)]),
-      Padding(padding: const EdgeInsets.symmetric(vertical: 18), child: Divider(height: 1, color: p.line)),
-      SwitchRow(
-        title: 'Reduce motion', note: 'Turns off the sliding, sweeping and fading animations.',
-        value: Prefs.reduceMotion, onChanged: app.setReduceMotion,
-      ),
-    ]));
+        BentoTile(
+          Tile(
+            icon: Icons.palette_rounded, title: 'Colour',
+            trailing: Text('Soft in light mode, deep in dark mode', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.muted)),
+            child: LayoutBuilder(builder: (context, box) {
+              const gap = 10.0;
+              final cols = box.maxWidth >= 380 ? 4 : 2;
+              final rows = (accentThemes.length / cols).ceil();
+              final h = (box.maxHeight - gap * (rows - 1)) / rows;
+              return SingleChildScrollView(
+                child: EqualGrid(columns: cols, height: h.clamp(64.0, 120.0).toDouble(), gap: gap, children: [for (final k in accentThemes.keys) _swatch(context, k)]),
+              );
+            }),
+          ),
+          w: 7, m: 6,
+        ),
+        BentoTile(
+          Tile(
+            child: Center(
+              child: SwitchRow(
+                title: 'Reduce motion', note: 'Turns off the sliding, sweeping, counting and fading animations.',
+                value: Prefs.reduceMotion, onChanged: app.setReduceMotion,
+              ),
+            ),
+          ),
+          w: 12, rows: 1,
+        ),
+      ]),
+    );
   }
 }
 
 // ---------- General ----------
 
-Widget _page(List<Widget> children) =>
-    SingleChildScrollView(padding: const EdgeInsets.only(right: 6, bottom: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children));
+/// A settings page: one even column of groups, each one building in a moment after the one above.
+Widget _page(List<Widget> children) => SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (var i = 0; i < children.length; i++) Appear(delay: i * 60, child: children[i]),
+          ]),
+        ),
+      ),
+    );
 
 class _GeneralTab extends StatefulWidget {
   const _GeneralTab(this.app);
@@ -190,14 +230,14 @@ class _GeneralTabState extends State<_GeneralTab> {
           below: Loadable(
             loading: !app.devicesLoaded,
             skeleton: const Row(children: [
-              Expanded(child: Skeleton(double.infinity, 50, radius: 10)),
+              Expanded(child: Skeleton(double.infinity, Dv.field, radius: Dv.radiusInner)),
               SizedBox(width: 10),
-              Skeleton(104, 46, radius: 9),
+              Skeleton(104, Dv.buttonLg, radius: Dv.radiusInner),
             ]),
             child: Row(children: [
               Expanded(child: TextField(controller: deviceNameCtl, onSubmitted: (v) => app.saveName(v))),
               const SizedBox(width: 10),
-              DvButton('Save name', () => app.saveName(deviceNameCtl.text), kind: 'primary', height: 46),
+              DvButton('Save name', () => app.saveName(deviceNameCtl.text), kind: 'primary', size: DvSize.lg),
             ]),
           ),
         ),
@@ -320,7 +360,7 @@ class _AlertsTabState extends State<_AlertsTab> {
             SettingRow(
               title: 'Check that notifications work',
               note: 'Sends a test notification now. If you do not see it, check that Windows is not in Do not disturb or Focus assist.',
-              trailing: DvButton('Send test', app.testNotification, height: 36),
+              trailing: DvButton('Send test', app.testNotification, size: DvSize.sm),
             ),
           ]),
           SettingsGroup(title: 'Recent alerts', children: [
@@ -335,9 +375,9 @@ class _AlertsTabState extends State<_AlertsTab> {
               padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
               child: Row(children: [
                 Expanded(child: Text('Saved in alert.csv in the DeskView data folder.', style: TextStyle(fontSize: 12.5, color: p.muted))),
-                DvButton('Show alert.csv', () => _showInExplorer(mon.alertStore.file), height: 34),
+                DvButton('Show alert.csv', () => _showInExplorer(mon.alertStore.file), size: DvSize.sm),
                 const SizedBox(width: 8),
-                DvButton('Clear alerts', incidents.isEmpty ? null : _clearAlerts, kind: 'danger', height: 34),
+                DvButton('Clear alerts', incidents.isEmpty ? null : _clearAlerts, kind: 'danger', size: DvSize.sm),
               ]),
             ),
           ]),
@@ -414,7 +454,7 @@ class _DataTabState extends State<_DataTab> {
         SettingRow(
           title: 'Saved so far',
           note: _stored(),
-          trailing: DvButton('Open folder', () => Process.run('explorer', [dataDir.path]), height: 36),
+          trailing: DvButton('Open folder', () => Process.run('explorer', [dataDir.path]), size: DvSize.sm),
         ),
       ]),
       SettingsGroup(title: 'Clean up', note: 'Cleaning up deletes both the usage history and alert.csv for the period you choose.', children: [
@@ -435,16 +475,16 @@ class _DataTabState extends State<_DataTab> {
         SettingRow(
           title: 'Clean up now',
           note: 'Delete data older than ${_months(Prefs.cleanupMonths)} right away.',
-          trailing: DvButton('Clean up now', info.files == 0 && mon.alertStore.bytes == 0 ? null : _cleanNow, height: 36),
+          trailing: DvButton('Clean up now', info.files == 0 && mon.alertStore.bytes == 0 ? null : _cleanNow, size: DvSize.sm),
         ),
         SettingRow(
           title: 'Delete everything',
           note: 'Removes all usage history and alerts, whatever their age.',
-          trailing: DvButton('Delete all data', info.files == 0 && mon.alertStore.bytes == 0 ? null : _deleteAll, kind: 'danger', height: 36),
+          trailing: DvButton('Delete all data', info.files == 0 && mon.alertStore.bytes == 0 ? null : _deleteAll, kind: 'danger', size: DvSize.sm),
         ),
       ]),
       Padding(
-        padding: const EdgeInsets.only(left: 2),
+        padding: const EdgeInsets.only(left: 4),
         child: SelectableText('Files are saved in ${dataDir.path}', style: TextStyle(fontSize: 12, color: p.muted)),
       ),
     ]);
@@ -473,11 +513,14 @@ class _ActivityTabState extends State<_ActivityTab> {
     final p = context.pal;
     return Column(children: [
       Expanded(
-        child: Panel(
-          padding: 12,
+        child: Tile(
+          pad: 12,
           child: ValueListenableBuilder<List<String>>(
             valueListenable: AppLog.lines,
             builder: (_, lines, __) {
+              if (lines.isEmpty) {
+                return const EmptyNote('Nothing logged yet', 'What DeskView does (sign-in, remote access, alerts, errors) is listed here as it happens.', icon: Icons.receipt_long_rounded);
+              }
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
               });
@@ -486,7 +529,7 @@ class _ActivityTabState extends State<_ActivityTab> {
                 itemBuilder: (_, i) {
                   final line = lines[i];
                   final problem = RegExp(r'could not|failed|error|fatal|unreachable', caseSensitive: false).hasMatch(line.substring(8));
-                  return SelectableText.rich(TextSpan(style: const TextStyle(fontFamily: 'Consolas', fontSize: 12), children: [
+                  return SelectableText.rich(TextSpan(style: const TextStyle(fontFamily: 'Consolas', fontSize: 12, height: 1.5), children: [
                     TextSpan(text: line.substring(0, 8), style: TextStyle(color: p.muted)),
                     TextSpan(text: line.substring(8), style: TextStyle(color: problem ? p.bad : p.text)),
                   ]));
@@ -496,11 +539,11 @@ class _ActivityTabState extends State<_ActivityTab> {
           ),
         ),
       ),
-      const SizedBox(height: 10),
+      const SizedBox(height: 12),
       Row(children: [
-        DvButton('Copy', () => Clipboard.setData(ClipboardData(text: AppLog.lines.value.join('\n'))), height: 34),
+        DvButton('Copy', () => Clipboard.setData(ClipboardData(text: AppLog.lines.value.join('\n'))), size: DvSize.sm, icon: Icons.copy_rounded),
         const SizedBox(width: 8),
-        DvButton('Clear', AppLog.clear, height: 34),
+        DvButton('Clear', AppLog.clear, size: DvSize.sm, icon: Icons.delete_sweep_rounded),
       ]),
     ]);
   }

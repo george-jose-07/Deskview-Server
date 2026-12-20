@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../core/app_core.dart';
 import '../core/theme.dart';
+import 'bento.dart';
 
 // ---------- small text helpers ----------
 
@@ -43,7 +44,7 @@ String percentText(num v) => '${v.round()}%';
 
 // ---------- settings layout ----------
 
-/// A titled block of settings. The rows share one panel and are separated by hairlines.
+/// A titled block of settings. The rows share one card and are separated by hairlines.
 class SettingsGroup extends StatelessWidget {
   const SettingsGroup({super.key, this.title, this.note, required this.children});
   final String? title, note;
@@ -53,20 +54,23 @@ class SettingsGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 22),
+      padding: const EdgeInsets.only(bottom: Dv.gap + 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (title != null)
           Padding(
-            padding: const EdgeInsets.only(left: 2, bottom: 8),
+            padding: const EdgeInsets.only(left: 4, bottom: 4),
             child: Text(title!, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
           ),
         if (note != null)
           Padding(
-            padding: const EdgeInsets.only(left: 2, bottom: 10),
+            padding: const EdgeInsets.only(left: 4, bottom: 10, right: 4),
             child: Text(note!, style: TextStyle(fontSize: 12.5, color: p.muted, height: 1.4)),
-          ),
+          )
+        else
+          const SizedBox(height: 6),
         Container(
-          decoration: BoxDecoration(color: p.panel, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.line)),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(color: p.panel, borderRadius: BorderRadius.circular(Dv.radius), border: Border.all(color: p.line)),
           child: Column(children: [
             for (var i = 0; i < children.length; i++) ...[
               if (i > 0) Divider(height: 1, thickness: 1, color: p.line),
@@ -81,6 +85,7 @@ class SettingsGroup extends StatelessWidget {
 
 /// One setting: a title and a plain-language note on the left, the control on the right.
 /// [below] is for a wide control (a slider, a list) that needs the full width under the text.
+/// Every row is at least 72 px tall, so a settings page reads as one even column.
 class SettingRow extends StatelessWidget {
   const SettingRow({super.key, required this.title, this.note, this.trailing, this.below, this.dim = false});
   final String title;
@@ -94,94 +99,105 @@ class SettingRow extends StatelessWidget {
     return AnimatedOpacity(
       duration: motion(160),
       opacity: dim ? 0.55 : 1,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-                if (note != null) ...[
-                  const SizedBox(height: 3),
-                  Text(note!, style: TextStyle(fontSize: 12.5, color: p.muted, height: 1.4)),
-                ],
-              ]),
-            ),
-            if (trailing != null) ...[const SizedBox(width: 20), trailing!],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 72),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  if (note != null) ...[
+                    const SizedBox(height: 3),
+                    Text(note!, style: TextStyle(fontSize: 12.5, color: p.muted, height: 1.4)),
+                  ],
+                ]),
+              ),
+              if (trailing != null) ...[const SizedBox(width: 20), trailing!],
+            ]),
+            if (below != null) ...[const SizedBox(height: 12), below!],
           ]),
-          if (below != null) ...[const SizedBox(height: 12), below!],
+        ),
+      ),
+    );
+  }
+}
+
+/// Pills on a track where exactly one is selected (like 1 / 3 / 6 / 12 months). A highlight slides to the chosen one.
+/// Every pill has the same width.
+class DvSegments<T> extends StatelessWidget {
+  const DvSegments({super.key, required this.options, required this.value, required this.onChanged, this.enabled = true, this.segmentWidth = 84});
+  final List<(T, String)> options;
+  final T value;
+  final ValueChanged<T> onChanged;
+  final bool enabled;
+  final double segmentWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final index = options.indexWhere((o) => o.$1 == value).clamp(0, options.length - 1).toInt();
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(color: p.background, borderRadius: BorderRadius.circular(Dv.radiusInner), border: Border.all(color: p.line)),
+      child: SizedBox(
+        width: segmentWidth * options.length, height: Dv.buttonSm,
+        child: Stack(children: [
+          AnimatedPositioned(
+            duration: motion(260), curve: Curves.easeOutCubic,
+            left: index * segmentWidth, top: 0, bottom: 0, width: segmentWidth,
+            child: Container(decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(9), border: Border.all(color: p.tint(p.accent, 0.5)))),
+          ),
+          Row(children: [
+            for (final o in options)
+              SizedBox(
+                width: segmentWidth,
+                child: Semantics(
+                  button: true, selected: o.$1 == value, label: o.$2, excludeSemantics: true,
+                  child: InkWell(
+                    onTap: enabled ? () => onChanged(o.$1) : null,
+                    borderRadius: BorderRadius.circular(9),
+                    child: Center(
+                      child: AnimatedDefaultTextStyle(
+                        duration: motion(180),
+                        style: TextStyle(fontSize: 12.5, color: o.$1 == value ? p.text : p.muted, fontWeight: o.$1 == value ? FontWeight.w700 : FontWeight.w500),
+                        child: Text(o.$2, maxLines: 1),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
         ]),
       ),
     );
   }
 }
 
-/// A row of pills where exactly one is selected (like 1 / 3 / 6 / 12 months).
-class DvSegments<T> extends StatelessWidget {
-  const DvSegments({super.key, required this.options, required this.value, required this.onChanged, this.enabled = true});
-  final List<(T, String)> options;
-  final T value;
-  final ValueChanged<T> onChanged;
-  final bool enabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: p.background, borderRadius: BorderRadius.circular(11), border: Border.all(color: p.line)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        for (final o in options)
-          Semantics(
-            button: true, selected: o.$1 == value, label: o.$2, excludeSemantics: true,
-            child: InkWell(
-              onTap: enabled ? () => onChanged(o.$1) : null,
-              borderRadius: BorderRadius.circular(8),
-              child: AnimatedContainer(
-                duration: motion(160),
-                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-                decoration: BoxDecoration(
-                  color: o.$1 == value ? p.accentSoft : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(o.$2, style: TextStyle(
-                  fontSize: 12.5, color: o.$1 == value ? p.text : p.muted,
-                  fontWeight: o.$1 == value ? FontWeight.w700 : FontWeight.w500,
-                )),
-              ),
-            ),
-          ),
-      ]),
-    );
-  }
-}
-
-/// A figure with a small label, for the strip of numbers at the top of a detail view.
+/// One figure with a small label. A card one grid row tall, for the strip of numbers at the top of a detail view.
 class StatTile extends StatelessWidget {
-  const StatTile({super.key, required this.label, required this.value, this.note, this.color, this.width = 150});
+  const StatTile({super.key, required this.label, required this.value, this.note, this.color});
   final String label, value;
   final String? note;
   final Color? color;
-  final double width;
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return Container(
-      width: width,
-      padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
-      decoration: BoxDecoration(color: p.background, borderRadius: BorderRadius.circular(11), border: Border.all(color: p.line)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: TextStyle(fontSize: 12, color: p.muted)),
-        const SizedBox(height: 3),
-        Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: displayStyle(28, color: color ?? p.text)),
-        SizedBox(height: 14, child: note == null ? null : Text(note!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: p.muted))),
+    return Tile(
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: TextStyle(fontSize: 12.5, color: p.muted)),
+        const SizedBox(height: 4),
+        Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: displayStyle(36, color: color ?? p.text)),
+        const SizedBox(height: 4),
+        SizedBox(height: 15, child: note == null ? null : Text(note!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: p.muted))),
       ]),
     );
   }
 }
 
-/// Text on a soft panel for "nothing here yet" moments. Says what the empty space is and what to do.
+/// Text for "nothing here yet" moments. Says what the empty space is and what to do. Centred in the space it is given.
 class EmptyNote extends StatelessWidget {
   const EmptyNote(this.title, this.text, {super.key, this.icon = Icons.inbox_rounded, this.action});
   final String title, text;
@@ -191,20 +207,30 @@ class EmptyNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 18),
-      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(icon, size: 30, color: p.muted),
-        const SizedBox(width: 14),
-        Flexible(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 3),
-            Text(text, style: TextStyle(fontSize: 12.5, color: p.muted, height: 1.4)),
-            if (action != null) ...[const SizedBox(height: 10), action!],
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              width: 52, height: 52,
+              decoration: BoxDecoration(color: p.tint(p.muted, 0.12), borderRadius: BorderRadius.circular(16)),
+              child: Icon(icon, size: 26, color: p.muted),
+            ),
+            const SizedBox(width: 16),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 3),
+                Text(text, style: TextStyle(fontSize: 12.5, color: p.muted, height: 1.4)),
+                if (action != null) ...[const SizedBox(height: 10), action!],
+              ]),
+            ),
           ]),
         ),
-      ]),
+      ),
     );
   }
 }

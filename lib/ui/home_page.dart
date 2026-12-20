@@ -9,14 +9,17 @@ import '../core/app_core.dart';
 import '../core/theme.dart';
 import '../services/alert_engine.dart';
 import '../services/live_monitor.dart';
+import 'bento.dart';
 import 'charts.dart';
 import 'metric_detail.dart';
 import 'monitor_panels.dart';
+import 'motion.dart';
 import 'page_frame.dart';
 import 'skeletons.dart';
 import 'widgets.dart';
 
-/// Live dashboard: usage and speed graphs for CPU, GPU, memory, disk and network.
+/// Live dashboard. A pulse card on top, then the five readings (CPU, GPU, memory, disk, network) as
+/// equal cards, then programs, drives and one bar per processor thread.
 /// Select a card and it opens full size with averages, peaks, history and alerts.
 class HomePage extends StatefulWidget {
   const HomePage(this.app, {super.key});
@@ -63,11 +66,14 @@ class _HomePageState extends State<HomePage> {
       child: Focus(
         autofocus: true,
         child: AnimatedSwitcher(
-          duration: motion(240),
+          duration: motion(300),
           switchInCurve: Curves.easeOutCubic,
           transitionBuilder: (child, animation) => FadeTransition(
             opacity: animation,
-            child: ScaleTransition(scale: Tween<double>(begin: 0.97, end: 1).animate(animation), alignment: Alignment.topLeft, child: child),
+            child: SlideTransition(
+              position: Tween<Offset>(begin: const Offset(0, 0.025), end: Offset.zero).animate(animation),
+              child: child,
+            ),
           ),
           child: open == null
               ? KeyedSubtree(key: const ValueKey('overview'), child: _overview(context))
@@ -78,7 +84,6 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _overview(BuildContext context) {
-    final p = context.pal;
     final app = widget.app;
     final u = app.user;
     final name = (u?.name.trim().isNotEmpty ?? false) ? u!.name : (u?.email.split('@').first ?? '');
@@ -89,43 +94,77 @@ class _HomePageState extends State<HomePage> {
         final hot = [for (final k in alertMetrics) if (mon.alerting.contains(k)) alertNames[k]!];
         return PageFrame(
           title: 'Home',
-          subtitle: name.isEmpty ? _greeting() : '${_greeting()}, $name',
-          trailing: Loadable(
-            loading: !mon.ready,
-            skeleton: const Wrap(spacing: 8, runSpacing: 6, children: [Skeleton(118, 26, radius: 13), Skeleton(74, 26, radius: 13)]),
-            child: Wrap(spacing: 8, runSpacing: 6, children: [
-              DvChip(app.access ? 'Remote access on' : 'Remote access off', kind: app.access ? 'good' : 'muted', dot: true),
-              if (mon.uptimeSeconds > 0) DvChip('Up ${_uptime(mon.uptimeSeconds)}', kind: 'accent'),
-              if (b != null)
-                DvChip('Battery ${b['percent']}%${b['plugged'] == true ? ', charging' : ''}',
-                    kind: (b['plugged'] == true || (b['percent'] as int) > 25) ? 'good' : 'warn'),
-              hot.isEmpty
-                  ? const DvChip('Within limits', kind: 'good')
-                  : DvChip('${hot.join(' and ')} above limit', kind: 'bad', dot: true),
-            ]),
-          ),
+          subtitle: 'Select a card to see its average, peak, alerts and history.',
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text('Select a card to see its average, peak, alerts and history.', style: TextStyle(fontSize: 12.5, color: p.muted)),
+            // status chips: one row, always 28 px tall
+            Loadable(
+              loading: !mon.ready,
+              skeleton: const Align(
+                alignment: Alignment.centerLeft,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [Skeleton(130, 28, radius: 14), SizedBox(width: 8), Skeleton(80, 28, radius: 14), SizedBox(width: 8), Skeleton(120, 28, radius: 14)]),
+              ),
+              child: Wrap(spacing: 8, runSpacing: 8, children: [
+                DvChip(app.access ? 'Remote access on' : 'Remote access off', kind: app.access ? 'good' : 'muted', dot: true),
+                if (mon.uptimeSeconds > 0) DvChip('Up ${_uptime(mon.uptimeSeconds)}', kind: 'accent', icon: Icons.schedule_rounded),
+                if (b != null)
+                  DvChip('Battery ${b['percent']}%${b['plugged'] == true ? ', charging' : ''}',
+                      kind: (b['plugged'] == true || (b['percent'] as int) > 25) ? 'good' : 'warn',
+                      icon: b['plugged'] == true ? Icons.battery_charging_full_rounded : Icons.battery_std_rounded),
+                hot.isEmpty
+                    ? const DvChip('Within limits', kind: 'good', icon: Icons.check_rounded)
+                    : DvChip('${hot.join(' and ')} above limit', kind: 'bad', dot: true),
+              ]),
             ),
-            CardGrid(children: [
-              _card(_cpu(context)), _card(_gpu(context)), _card(_memory(context)),
-              _card(_disk(context)), _card(_network(context)),
-              const TopProgramsPanel(memory: false),
+            const SizedBox(height: Dv.gap),
+            Bento([
+              BentoTile(_slot(_hero(context, name, hot), const SkeletonHero()), w: 12, rows: 1),
+              BentoTile(_slot(_cpu(context), const SkeletonMetricTile())),
+              BentoTile(_slot(_gpu(context), const SkeletonMetricTile())),
+              BentoTile(_slot(_memory(context), const SkeletonMetricTile())),
+              BentoTile(_slot(_disk(context), const SkeletonMetricTile()), w: 6),
+              BentoTile(_slot(_network(context), const SkeletonMetricTile()), w: 6),
+              const BentoTile(TopProgramsPanel(memory: false)),
+              const BentoTile(TopProgramsPanel(memory: true)),
+              const BentoTile(DrivesPanel()),
+              const BentoTile(ThreadsPanel(), w: 12),
             ]),
-            const SizedBox(height: 14),
-            const TwoUp(DrivesPanel(), TopProgramsPanel(memory: true)),
-            const SizedBox(height: 14),
-            const ThreadsPanel(),
           ]),
         );
       },
     );
   }
 
-  /// A graph card shows a shimmering placeholder until the first reading arrives.
-  Widget _card(Widget content) => Loadable(loading: !mon.ready, skeleton: const SkeletonMetricCard(), child: content);
+  /// A card shows a shimmering placeholder until the first reading arrives.
+  Widget _slot(Widget content, Widget skeleton) => Loadable(loading: !mon.ready, skeleton: skeleton, child: content);
+
+  // ---------- the pulse card ----------
+
+  Widget _hero(BuildContext context, String name, List<String> hot) {
+    final p = context.pal;
+    final alarm = hot.isNotEmpty;
+    final headline = alarm ? '${hot.join(' and ')} above limit' : 'Running smoothly';
+    return Tile(
+      edge: alarm ? p.bad : null,
+      child: Row(children: [
+        Expanded(
+          flex: 5,
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(name.isEmpty ? _greeting() : '${_greeting()}, $name', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: p.muted)),
+            const SizedBox(height: 4),
+            AnimatedSwitcher(
+              duration: motion(260),
+              child: FittedBox(
+                key: ValueKey(headline), fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+                child: Text(headline, maxLines: 1, style: displayStyle(40, color: alarm ? p.bad : p.text)),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(width: 20),
+        Expanded(flex: 7, child: PulseTrace(load: mon.cpu, color: alarm ? p.bad : p.accent)),
+      ]),
+    );
+  }
 
   // ---------- the five graph cards ----------
 
@@ -133,10 +172,11 @@ class _HomePageState extends State<HomePage> {
     final p = context.pal;
     final busiest = mon.cores.isEmpty ? 0.0 : mon.cores.reduce(math.max);
     final limit = Prefs.cpuAlert ? Prefs.cpuLimit.toDouble() : null;
-    return _MetricCard(
+    return _MetricTile(
       id: 'cpu', onOpen: _open,
-      icon: Icons.memory_rounded, title: 'Processor', value: '${mon.cpu.round()}%',
-      note: '${Platform.numberOfProcessors} threads, last 10 min', hot: mon.alerting.contains('cpu'),
+      icon: Icons.memory_rounded, title: 'Processor', color: p.accent,
+      value: mon.cpu, format: (v) => '${v.round()}%',
+      note: '${Platform.numberOfProcessors} threads', hot: mon.alerting.contains('cpu'),
       graph: LineGraph(series: [GraphSeries(mon.series('cpu'), p.accent)], maxY: 100, label: (v) => '100%', limit: limit),
       footer: Text('Busiest core ${busiest.round()}%', style: TextStyle(fontSize: 12, color: p.muted)),
     );
@@ -145,11 +185,12 @@ class _HomePageState extends State<HomePage> {
   Widget _gpu(BuildContext context) {
     final p = context.pal;
     if (!mon.hasGpu) {
-      return _MetricCard(
+      return _MetricTile(
         id: 'gpu', onOpen: _open,
-        icon: Icons.developer_board_rounded, title: 'Graphics', value: '--', note: 'No sensors',
+        icon: Icons.developer_board_rounded, title: 'Graphics', color: p.series1,
+        valueText: '--', note: 'No sensors',
         graph: const LineGraph(series: [], maxY: 100),
-        footer: Text('Live GPU numbers need an NVIDIA graphics card and driver.', style: TextStyle(fontSize: 12, color: p.muted)),
+        footer: Text('Live GPU numbers need an NVIDIA graphics card.', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.muted)),
       );
     }
     final hw = mon.gpuHw ?? const <String, dynamic>{};
@@ -159,21 +200,23 @@ class _HomePageState extends State<HomePage> {
       if (power != null) '${power.toStringAsFixed(0)} W',
       if (used != null && total != null) 'VRAM ${used.toStringAsFixed(1)} / ${total.toStringAsFixed(0)} GB',
     ];
-    return _MetricCard(
+    return _MetricTile(
       id: 'gpu', onOpen: _open,
-      icon: Icons.developer_board_rounded, title: 'Graphics', value: '${mon.gpu.round()}%', note: mon.gpuName,
+      icon: Icons.developer_board_rounded, title: 'Graphics', color: p.series1,
+      value: mon.gpu, format: (v) => '${v.round()}%', note: mon.gpuName,
       hot: mon.alerting.contains('gpu'),
       graph: LineGraph(series: [GraphSeries(mon.series('gpu'), p.series1)], maxY: 100, label: (v) => '100%', limit: Prefs.gpuAlert ? Prefs.gpuLimit.toDouble() : null),
-      footer: Text(bits.isEmpty ? ' ' : bits.join('   '), style: TextStyle(fontSize: 12, color: p.muted)),
+      footer: Text(bits.isEmpty ? ' ' : bits.join('   '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.muted)),
     );
   }
 
   Widget _memory(BuildContext context) {
     final p = context.pal;
     final free = math.max(0.0, mon.ramTotalGb - mon.ramUsedGb);
-    return _MetricCard(
+    return _MetricTile(
       id: 'ram', onOpen: _open,
-      icon: Icons.sd_storage_rounded, title: 'Memory', value: '${mon.ram.round()}%',
+      icon: Icons.sd_storage_rounded, title: 'Memory', color: p.good,
+      value: mon.ram, format: (v) => '${v.round()}%',
       note: '${mon.ramUsedGb.toStringAsFixed(1)} of ${mon.ramTotalGb.toStringAsFixed(0)} GB', hot: mon.alerting.contains('ram'),
       graph: LineGraph(series: [GraphSeries(mon.series('ram'), p.good)], maxY: 100, label: (v) => '100%', limit: Prefs.ramAlert ? Prefs.ramLimit.toDouble() : null),
       footer: Text('${free.toStringAsFixed(1)} GB available', style: TextStyle(fontSize: 12, color: p.muted)),
@@ -182,16 +225,18 @@ class _HomePageState extends State<HomePage> {
 
   Widget _disk(BuildContext context) {
     final p = context.pal;
-    return _MetricCard(
+    return _MetricTile(
       id: 'disk', onOpen: _open,
-      icon: Icons.storage_rounded, title: 'Disk', value: '${mon.disk.round()}%',
+      icon: Icons.storage_rounded, title: 'Disk', color: p.series2,
+      value: mon.disk, format: (v) => '${v.round()}%',
       note: '${mon.diskName} ${mon.diskUsedGb.toStringAsFixed(0)} of ${mon.diskTotalGb.toStringAsFixed(0)} GB used',
       graph: LineGraph(
         series: [GraphSeries(mon.series('disk_read'), p.series2), GraphSeries(mon.series('disk_write'), p.series1)],
         minTop: 1048576, label: formatSpeed,
       ),
-      footer: Wrap(spacing: 16, children: [
+      footer: Row(children: [
         LegendDot(p.series2, 'Read ${formatSpeed(mon.diskRead)}'),
+        const SizedBox(width: 16),
         LegendDot(p.series1, 'Write ${formatSpeed(mon.diskWrite)}'),
       ]),
     );
@@ -199,60 +244,63 @@ class _HomePageState extends State<HomePage> {
 
   Widget _network(BuildContext context) {
     final p = context.pal;
-    return _MetricCard(
+    return _MetricTile(
       id: 'net', onOpen: _open,
-      icon: Icons.swap_vert_rounded, title: 'Network', value: formatSpeed(mon.netDown), note: 'download',
+      icon: Icons.swap_vert_rounded, title: 'Network', color: p.series2,
+      value: mon.netDown, format: formatSpeed, note: 'download',
       graph: LineGraph(
         series: [GraphSeries(mon.series('net_down'), p.series2), GraphSeries(mon.series('net_up'), p.series1)],
         minTop: 102400, label: formatSpeed,
       ),
-      footer: Wrap(spacing: 16, children: [
+      footer: Row(children: [
         LegendDot(p.series2, 'Down ${formatSpeed(mon.netDown)}'),
+        const SizedBox(width: 16),
         LegendDot(p.series1, 'Up ${formatSpeed(mon.netUp)}'),
       ]),
     );
   }
 }
 
-class _MetricCard extends StatelessWidget {
-  const _MetricCard({
-    required this.id, required this.onOpen, required this.icon, required this.title, required this.value,
-    required this.note, required this.graph, required this.footer, this.hot = false,
+/// One reading: header, the number (it counts to each new value), the graph filling the middle, one line at the bottom.
+/// All five cards are built the same way, so they line up row for row.
+class _MetricTile extends StatelessWidget {
+  const _MetricTile({
+    required this.id, required this.onOpen, required this.icon, required this.title, required this.color,
+    required this.note, required this.graph, required this.footer, this.value, this.format, this.valueText, this.hot = false,
   });
   final String id;
   final ValueChanged<String> onOpen;
   final IconData icon;
-  final String title, value, note;
+  final String title, note;
+  final Color color;
+  final double? value;
+  final String Function(double)? format;
+  final String? valueText; // shown instead of a number
   final Widget graph, footer;
   final bool hot; // over its limit right now
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return TapPanel(
-      padding: 16,
+    final big = displayStyle(40, color: hot ? p.bad : p.text);
+    return TapTile(
+      icon: icon, iconColor: hot ? p.bad : color, title: title,
+      trailing: Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right, style: TextStyle(fontSize: 12, color: p.muted)),
       edge: hot ? p.bad : null,
       tooltip: 'Open $title details',
       onTap: () => onOpen(id),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Icon(icon, size: 18, color: hot ? p.bad : p.accent),
-          const SizedBox(width: 8),
-          Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(width: 12),
-          Expanded(child: Text(note, textAlign: TextAlign.right, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.muted))),
-          const SizedBox(width: 8),
-          Icon(Icons.open_in_full_rounded, size: 14, color: p.muted),
-        ]),
+        SizedBox(
+          height: 40,
+          child: Row(children: [
+            if (value != null) CountText(value!, format: format!, style: big) else Text(valueText ?? '--', style: big),
+            if (hot) ...[const SizedBox(width: 12), const DvChip('Above limit', kind: 'bad', small: true)],
+          ]),
+        ),
+        const SizedBox(height: 6),
+        Expanded(child: graph),
         const SizedBox(height: 8),
-        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-          Text(value, style: displayStyle(44, color: hot ? p.bad : p.text)),
-          if (hot) ...[const SizedBox(width: 12), const DvChip('Above limit', kind: 'bad', small: true)],
-        ]),
-        const SizedBox(height: 8),
-        graph,
-        const SizedBox(height: 10),
-        footer,
+        SizedBox(height: 16, child: Align(alignment: Alignment.centerLeft, child: footer)),
       ]),
     );
   }

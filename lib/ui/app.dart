@@ -53,7 +53,12 @@ class _DeskViewAppState extends State<DeskViewApp> with WidgetsBindingObserver {
           theme: buildTheme(pal),
           home: Scaffold(
             body: AnimatedSwitcher(
-              duration: motion(200),
+              duration: motion(320),
+              switchInCurve: Curves.easeOutCubic,
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: ScaleTransition(scale: Tween<double>(begin: 0.985, end: 1).animate(animation), child: child),
+              ),
               child: KeyedSubtree(
                 key: ValueKey(app.screen),
                 child: switch (app.screen) {
