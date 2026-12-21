@@ -185,7 +185,8 @@ class FirebaseService {
 
   static Future<void> setOnline(bool flag) async {
     try {
-      await deviceRef.set({'online': flag}, SetOptions(merge: true));
+      // update, not set: a deleted device must not come back as an empty record
+      await deviceRef.update({'online': flag});
     } catch (e) {
       dlog('Could not update the online flag: $e');
     }
@@ -215,7 +216,21 @@ class FirebaseService {
     final ref = db.collection('devices').doc(id);
     final doc = await ref.get();
     if (!doc.exists || doc.data()?['owner_uid'] != ownerUid) throw 'That device is not on your account.';
+    await deleteCallData(id); // first, while the device record still shows who owns it
     await ref.delete();
+  }
+
+  /// Removes the connection data kept for a device.
+  static Future<void> deleteCallData(String id) async {
+    final call = db.collection('calls').doc(id);
+    try {
+      for (final d in (await call.collection('callerCandidates').get()).docs) {
+        await d.reference.delete();
+      }
+      await call.delete();
+    } catch (e) {
+      dlog('Could not delete the connection data: $e');
+    }
   }
 
   /// Cleanup of leftovers, done once each time the server starts.

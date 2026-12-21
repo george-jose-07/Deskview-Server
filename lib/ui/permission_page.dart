@@ -83,7 +83,8 @@ class _AccessTab extends StatelessWidget {
               child: Column(children: [
                 InfoRow('See the screen', _chip(access, 'Allowed', 'Blocked'), labelWidth: 150),
                 InfoRow('Move mouse and type', _chip(access && !app.viewOnly, 'Allowed', app.viewOnly ? 'View only' : 'Blocked'), labelWidth: 150),
-                InfoRow('Open shared folders', _chip(access && app.folders.isNotEmpty, '${app.folders.length} shared', app.folders.isEmpty ? 'None shared' : 'Blocked'), labelWidth: 150),
+                InfoRow('Open shared folders', _chip(access && Prefs.filesAccess && app.folders.isNotEmpty, '${app.folders.length} shared', app.folders.isEmpty ? 'None shared' : 'Blocked'), labelWidth: 150),
+                InfoRow('Clipboard sync', _chip(access && Prefs.clipboardSync, 'Allowed', 'Blocked'), labelWidth: 150),
                 InfoRow('View-only switch', _chip(!app.viewLocked, 'Phone can change it', 'Locked to this laptop'), labelWidth: 150),
               ]),
             ),
@@ -112,6 +113,39 @@ class _AccessTab extends StatelessWidget {
             ),
           ),
           w: 6, m: 6, rows: 1,
+        ),
+        BentoTile(
+          Tile(
+            child: Center(
+              child: SwitchRow(
+                title: 'Allow shared folders', note: 'Your phone can browse and transfer files in the shared folders.',
+                value: Prefs.filesAccess, onChanged: (v) => app.changePrefs(() => Prefs.filesAccess = v),
+              ),
+            ),
+          ),
+          w: 6, m: 6, rows: 1,
+        ),
+        BentoTile(
+          Tile(
+            child: Center(
+              child: SwitchRow(
+                title: 'Sync clipboard', note: 'Copied text is shared between this laptop and your phone.',
+                value: Prefs.clipboardSync, onChanged: (v) => app.changePrefs(() => Prefs.clipboardSync = v),
+              ),
+            ),
+          ),
+          w: 6, m: 6, rows: 1,
+        ),
+        BentoTile(
+          Tile(
+            child: Center(
+              child: SwitchRow(
+                title: 'Ask before each connection', note: 'Shows "Allow this phone?" here. No answer means no.',
+                value: Prefs.askToConnect, onChanged: (v) => app.changePrefs(() => Prefs.askToConnect = v),
+              ),
+            ),
+          ),
+          w: 12, m: 6, rows: 1,
         ),
       ]),
     );
@@ -204,7 +238,7 @@ class _DevicesTab extends StatelessWidget {
       Row(children: [
         DvButton('Refresh', app.refreshDevices, size: DvSize.sm, icon: Icons.refresh_rounded),
         const SizedBox(width: 8),
-        DvButton('Remove selected', app.removeSelected, size: DvSize.sm, icon: Icons.delete_outline_rounded),
+        DvButton('Delete device', app.selectedDevice == null ? null : app.removeSelected, size: DvSize.sm, icon: Icons.delete_outline_rounded),
       ]),
     ]);
   }

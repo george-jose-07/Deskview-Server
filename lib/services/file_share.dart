@@ -124,7 +124,10 @@ String _uniquePath(String folder, String name) {
   return candidate;
 }
 
-void attachFileChannel(Chan ch, SessionCtx ctx) {
+const _filesOff = 'Shared folder access is off. Turn it on in DeskView on the laptop.';
+const _readOnly = 'Uploads are blocked while View only is on.';
+
+void attachFileChannel(Chan ch, SessionCtx ctx, {required bool Function() viewOnly}) {
   RandomAccessFile? file;
   String? uploadId, tmp, finalPath;
   var size = 0, received = 0, chunks = 0;
@@ -175,6 +178,7 @@ void attachFileChannel(Chan ch, SessionCtx ctx) {
       final raf = await File(real).open();
       try {
         while (ch.open && ctx.alive) {
+          if (!Prefs.filesAccess) throw _filesOff;
           final block = await raf.read(256 * 1024);
           if (block.isEmpty) break;
           for (var i = 0; i < block.length; i += _chunkSize) {
@@ -201,6 +205,10 @@ void attachFileChannel(Chan ch, SessionCtx ctx) {
     final req = msg['id'];
     final folder = resolvePath((msg['path'] ?? '').toString());
     final announced = int.tryParse((msg['size'] ?? '').toString()) ?? -1;
+    if (viewOnly()) {
+      reply({'op': 'error', 'id': req, 'message': _readOnly});
+      return;
+    }
     if (folder == null || !Directory(folder).existsSync()) {
       reply({'op': 'error', 'id': req, 'message': 'Open a shared folder first'});
       return;
@@ -227,6 +235,12 @@ void attachFileChannel(Chan ch, SessionCtx ctx) {
 
   void onChunk(Uint8List data) {
     if (file == null) return;
+    if (!Prefs.filesAccess || viewOnly()) {
+      // permission was taken away in the middle of an upload
+      reply({'op': 'error', 'id': uploadId, 'message': Prefs.filesAccess ? _readOnly : _filesOff});
+      abortUpload();
+      return;
+    }
     received += data.length;
     if (received > size) {
       reply({'op': 'error', 'id': uploadId, 'message': 'More data than announced'});
@@ -272,6 +286,11 @@ void attachFileChannel(Chan ch, SessionCtx ctx) {
     }
     final op = msg['op'], req = msg['id'];
     if (op != 'hello') dlog('Files request: $op');
+    if (op != 'hello' && !Prefs.filesAccess) {
+      abortUpload();
+      reply({'op': 'error', 'id': req, 'message': _filesOff});
+      return;
+    }
     switch (op) {
       case 'hello':
         reply({'op': 'hello'}); // lets the phone know the channel is ready

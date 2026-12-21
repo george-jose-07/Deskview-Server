@@ -17,6 +17,7 @@ import 'services/file_share.dart';
 import 'services/firebase_service.dart';
 import 'services/live_monitor.dart';
 import 'services/server.dart';
+import 'services/toast.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<ScaffoldMessengerState> messengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -66,6 +67,7 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
   Future<void> init({required bool startHidden}) async {
     runner.addListener(_runnerChanged);
     runner.onLiveChanged = _liveChanged;
+    runner.onApprove = askToAllow;
     windowManager.addListener(this);
     trayManager.addListener(this);
     folders = loadSharedFolders();
@@ -346,18 +348,63 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
   Future<void> removeSelected() async {
     final id = selectedDevice, u = user;
     if (id == null || u == null) return;
-    if (id == FirebaseService.deviceId) {
-      info("That's the laptop you're using. Use 'Revoke access' to turn remote access off.");
+    final mine = id == FirebaseService.deviceId;
+    if (!await confirm(mine
+        ? 'Delete this laptop from your account?\n\nIts data is removed from Firebase, remote access stops and you are signed out.'
+        : 'Delete this device and its data from Firebase?')) {
       return;
     }
-    if (!await confirm('Remove this device from your account?')) return;
     try {
+      if (mine) await runner.stop(); // before deleting, so nothing is written afterwards
       await FirebaseService.removeDevice(id, u.uid);
-      dlog('Device removed from your account');
-      toast('Device removed', 'good');
+      selectedDevice = null;
+      dlog('Device deleted from your account');
+      if (mine) {
+        await signOut('This laptop was deleted from your account.');
+      } else {
+        toast('Device deleted', 'good');
+      }
     } catch (e) {
-      dlog('Could not remove the device: $e');
+      dlog('Could not delete the device: $e');
+      toast('Could not delete the device', 'bad');
     }
+  }
+
+  // ---------- connection approval ----------
+  Future<bool> _asking = Future.value(false);
+
+  /// "Allow this phone?" No answer within 25 seconds counts as no.
+  /// Questions are asked one at a time, so one answer never covers another phone.
+  Future<bool> askToAllow(String phone) =>
+      _asking = _asking.then((_) => _ask(phone), onError: (_) => _ask(phone));
+
+  Future<bool> _ask(String phone) async {
+    await showWindow();
+    unawaited(showToast('DeskView', '$phone wants to connect'));
+    final ctx = navigatorKey.currentContext;
+    if (ctx == null || !ctx.mounted) return false;
+    BuildContext? dialog;
+    final timer = Timer(const Duration(seconds: 25), () {
+      final d = dialog;
+      if (d != null && d.mounted) Navigator.of(d).pop(false);
+    });
+    final answer = await showDialog<bool>(
+      context: ctx,
+      barrierDismissible: false,
+      builder: (c) {
+        dialog = c;
+        return AlertDialog(
+          title: const Text('Allow this phone?'),
+          content: Text('$phone wants to connect to this laptop.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Decline')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Allow')),
+          ],
+        );
+      },
+    );
+    timer.cancel();
+    return answer ?? false;
   }
 
   // ---------- grant / revoke / server ----------

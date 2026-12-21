@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 
 import '../core/app_core.dart';
 import 'chan.dart';
+import 'clipboard_share.dart';
 import 'device_details.dart';
 import 'file_share.dart';
 import 'firebase_service.dart';
@@ -36,6 +37,10 @@ class ServerRunner extends ChangeNotifier {
   String status = 'Stopped';
   Live live = Live();
   VoidCallback? onLiveChanged;
+
+  /// Shows "Allow this phone?" and returns the answer. Set by the app.
+  Future<bool> Function(String phone)? onApprove;
+  final Map<String, Future<bool>> _asked = {}; // one question per connection attempt
 
   bool _stopping = false;
   Completer<void> _stopSignal = Completer<void>();
@@ -124,6 +129,42 @@ class ServerRunner extends ChangeNotifier {
     return true;
   }
 
+  /// True when the offer is from the owner and, if asked for, allowed at this laptop.
+  Future<bool> _admit(Map<String, dynamic> data) async {
+    if (!await _offerIsFromOwner(data)) return false;
+    final sid = data['sessionId'] as String;
+    if (!Prefs.askToConnect) return true;
+    if (!live.accessGranted) return true; // nothing is served while access is off
+    return _asked[sid] ??= _askAtLaptop(data, sid);
+  }
+
+  Future<bool> _askAtLaptop(Map<String, dynamic> data, String sid) async {
+    final name = cleanName(data['clientName']);
+    await _tellPhone({'pendingFor': sid});
+    var allowed = false;
+    try {
+      allowed = await Future.any([
+        onApprove?.call(name.isEmpty ? 'Phone' : name) ?? Future.value(false),
+        _stopSignal.future.then((_) => false),
+      ]);
+    } catch (e) {
+      dlog('Could not ask about the connection: $e');
+    }
+    if (!allowed && !_stopping) {
+      dlog('Connection was not allowed');
+      await _tellPhone({'rejectedFor': sid});
+    }
+    return allowed;
+  }
+
+  Future<void> _tellPhone(Map<String, dynamic> fields) async {
+    try {
+      await FirebaseService.callRef.update(fields);
+    } catch (e) {
+      dlog('Could not update the phone: $e');
+    }
+  }
+
   bool _isNewOffer(Map<String, dynamic>? data, Set<String> handled, [String? current]) {
     final sid = data?['sessionId'];
     return data != null && data['offer'] != null && sid is String && sid != current && !handled.contains(sid);
@@ -133,7 +174,7 @@ class ServerRunner extends ChangeNotifier {
     while (!_stopping) {
       final data = live.callData;
       if (_isNewOffer(data, handled)) {
-        if (await _offerIsFromOwner(data!)) return data;
+        if (await _admit(data!)) return data;
         handled.add(data['sessionId'] as String); // don't check the same bad offer again
         continue;
       }
@@ -230,7 +271,9 @@ class ServerRunner extends ChangeNotifier {
         ch.onText = (m) => handleControl(m, viewOnly: live.viewOnly);
         ch.onClose = releaseAllInputs;
       case 'files':
-        attachFileChannel(ch, ctx);
+        attachFileChannel(ch, ctx, viewOnly: () => live.viewOnly);
+      case 'clipboard':
+        unawaited(attachClipboardChannel(ch, ctx, viewOnly: () => live.viewOnly));
       case 'info':
         _attachInfo(ch);
     }
@@ -319,7 +362,7 @@ class ServerRunner extends ChangeNotifier {
         if (!_isNewOffer(data, handled, sessionId)) return;
         final sid = data!['sessionId'] as String;
         if (!checking.add(sid)) return;
-        if (await _offerIsFromOwner(data)) {
+        if (await _admit(data)) {
           dlog('A newer connection request arrived - switching to it');
           end();
         } else {

@@ -88,7 +88,7 @@ class _AppShellState extends State<AppShell> {
                     child: child,
                   ),
                 ),
-                child: KeyedSubtree(key: ValueKey(app.page), child: _page()),
+                child: KeyedSubtree(key: ValueKey(app.page), child: RepaintBoundary(child: _page())),
               ),
             ),
           ]);
@@ -98,14 +98,45 @@ class _AppShellState extends State<AppShell> {
   }
 }
 
-class _Sidebar extends StatelessWidget {
+class _Sidebar extends StatefulWidget {
   const _Sidebar(this.app, {required this.slim, required this.onToggle});
   final AppState app;
   final bool slim;
   final VoidCallback? onToggle;
+  @override
+  State<_Sidebar> createState() => _SidebarState();
+}
+
+/// One controller drives the whole move: the panel's width and the labels' fade come from the same clock,
+/// so they can never drift apart. Labels fade out in the first part of a collapse and in during the last
+/// part of an expand, so text is never squeezed while the panel is still narrow.
+class _SidebarState extends State<_Sidebar> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: motion(340), value: widget.slim ? 0 : 1);
+  late final Animation<double> _width = CurvedAnimation(parent: _c, curve: Curves.easeInOutCubic);
+  late final Animation<double> _labels = CurvedAnimation(
+    parent: _c,
+    curve: const Interval(0.5, 1, curve: Curves.easeOut),
+    reverseCurve: const Interval(0.7, 1, curve: Curves.easeIn),
+  );
+
+  @override
+  void didUpdateWidget(_Sidebar old) {
+    super.didUpdateWidget(old);
+    if (old.slim != widget.slim) {
+      _c.duration = motion(340);
+      widget.slim ? _c.reverse() : _c.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final app = widget.app, slim = widget.slim, onToggle = widget.onToggle;
     final p = context.pal;
     final u = app.user;
     final name = (u?.name.trim().isNotEmpty ?? false) ? u!.name : (u?.email.split('@').first ?? '');
@@ -133,10 +164,7 @@ class _Sidebar extends StatelessWidget {
       y += _itemH + _itemGap;
     }
 
-    return AnimatedContainer(
-      duration: motion(280), curve: Curves.easeOutCubic,
-      width: (slim ? _slimCard : _wideCard) + 12,
-      padding: const EdgeInsets.fromLTRB(12, 12, 0, 12),
+    final panel = RepaintBoundary(
       child: Surface(
         color: p.panel, radius: 22,
         shadow: Prefs.glass ? const [] : [BoxShadow(color: Color(p.dark ? 0x59000000 : 0x14000000), blurRadius: 24, offset: const Offset(0, 8))],
@@ -156,7 +184,7 @@ class _Sidebar extends StatelessWidget {
                         height: 48,
                         child: _Clip(Row(children: [
                           const SizedBox(width: 52, child: Center(child: Image(image: AssetImage('assets/deskview.png'), width: 34, height: 34))),
-                          Expanded(child: _Reveal(!slim, Text('DeskView', style: displayStyle(30, color: p.text)))),
+                          Expanded(child: _Reveal(Text('DeskView', style: displayStyle(30, color: p.text)))),
                         ])),
                       ),
                       const SizedBox(height: 14),
@@ -208,7 +236,29 @@ class _Sidebar extends StatelessWidget {
         ),
       ),
     );
+
+    // only the width is rebuilt on each frame; the panel itself is built once and reused
+    return _Expand(
+      labels: _labels,
+      child: AnimatedBuilder(
+        animation: _width,
+        child: panel,
+        builder: (context, child) => SizedBox(
+          width: _slimCard + (_wideCard - _slimCard) * _width.value + 12,
+          child: Padding(padding: const EdgeInsets.fromLTRB(12, 12, 0, 12), child: child),
+        ),
+      ),
+    );
   }
+}
+
+/// Hands the labels' fade animation down to every row of the side panel.
+class _Expand extends InheritedWidget {
+  const _Expand({required this.labels, required super.child});
+  final Animation<double> labels;
+  static Animation<double> of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_Expand>()!.labels;
+  @override
+  bool updateShouldNotify(_Expand old) => labels != old.labels;
 }
 
 /// Lays a row out at full width and cuts it off at the real width, so a row never overflows
@@ -222,24 +272,29 @@ class _Clip extends StatelessWidget {
   );
 }
 
-/// Fades its child in while [show] is true. The child sits in whatever width is left of the icon,
-/// so while the panel is still sliding it is simply cut off rather than overflowing.
+/// Fades its child in (and eases it a few pixels in from the left) with the side panel's label animation.
+/// The child sits in whatever width is left of the icon, so while the panel is still moving it is simply
+/// cut off rather than overflowing.
 class _Reveal extends StatelessWidget {
-  const _Reveal(this.show, this.child);
-  final bool show;
+  const _Reveal(this.child);
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => ClipRect(
-    child: AnimatedOpacity(
-      duration: motion(show ? 240 : 80), curve: Curves.easeOut,
-      opacity: show ? 1 : 0,
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: DefaultTextStyle.merge(maxLines: 1, softWrap: false, overflow: TextOverflow.clip, child: child),
+  Widget build(BuildContext context) {
+    final a = _Expand.of(context);
+    return ClipRect(
+      child: FadeTransition(
+        opacity: a,
+        child: SlideTransition(
+          position: Tween<Offset>(begin: const Offset(-0.06, 0), end: Offset.zero).animate(a),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: DefaultTextStyle.merge(maxLines: 1, softWrap: false, overflow: TextOverflow.clip, child: child),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// One row of the side panel: a fixed icon slot, then the name once the panel is wide.
@@ -282,9 +337,7 @@ class _NavRow extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: _Reveal(
-                  !slim,
-                  Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                child: _Reveal(Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(label, style: TextStyle(color: selected || leading != null ? p.text : p.muted, fontWeight: selected || leading != null ? FontWeight.w700 : FontWeight.w500)),
                     if (sub != null) Text(sub!, style: TextStyle(fontSize: 11, color: p.muted)),
                   ]),
@@ -325,9 +378,7 @@ class _StatusRow extends StatelessWidget {
               child: _Clip(Row(children: [
                 SizedBox(width: 52, child: Center(child: Beacon(active: access && running, color: access ? p.good : p.muted, size: 9))),
                 Expanded(
-                  child: _Reveal(
-                    !slim,
-                    Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  child: _Reveal(Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                       Text(running ? 'Server running' : 'Server stopped', style: TextStyle(fontSize: 11, color: p.muted)),
                     ]),

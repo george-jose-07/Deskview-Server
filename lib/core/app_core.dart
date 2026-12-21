@@ -79,6 +79,11 @@ class Prefs {
   static bool cpuAlert = true, gpuAlert = true, ramAlert = true;
   static bool alertNotify = true; // false: alerts are only saved to alert.csv, no Windows notification
 
+  // What the phone may do. Kept only on this laptop, so it can't be changed remotely.
+  static bool filesAccess = false; // open the shared folders
+  static bool clipboardSync = false;
+  static bool askToConnect = false; // "Allow this phone?" before each connection
+
   // history in MonitorData/usage-YYYY-MM.csv
   static bool recordHistory = true;
   static bool cleanupAuto = false;
@@ -109,6 +114,9 @@ class Prefs {
       if (a is String && accentThemes.containsKey(a)) accent = a;
       reduceMotion = saved['reduce_motion'] == true;
       glass = saved['glass'] != false;
+      filesAccess = saved['files_access'] == true;
+      clipboardSync = saved['clipboard_sync'] == true;
+      askToConnect = saved['ask_to_connect'] == true;
 
       cpuLimit = _limit(saved['cpu_limit'], 90);
       gpuLimit = _limit(saved['gpu_limit'], 90);
@@ -131,6 +139,7 @@ class Prefs {
         'cpu_limit': cpuLimit, 'gpu_limit': gpuLimit, 'ram_limit': ramLimit,
         'cpu_alert': cpuAlert, 'gpu_alert': gpuAlert, 'ram_alert': ramAlert,
         'alert_notify': alertNotify,
+        'files_access': filesAccess, 'clipboard_sync': clipboardSync, 'ask_to_connect': askToConnect,
         'record_history': recordHistory, 'cleanup_auto': cleanupAuto, 'cleanup_months': cleanupMonths,
       }));
     } catch (_) {}

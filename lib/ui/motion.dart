@@ -248,3 +248,82 @@ class _TracePainter extends CustomPainter {
   @override
   bool shouldRepaint(_TracePainter o) => o.amp != amp || o.color != color || o.grid != grid;
 }
+
+/// A loader for waiting on data: five bars rise and fall like a live meter.
+/// Put it in a Center; it takes only the space it needs. With Reduce motion on, the bars stand still.
+class DeskLoader extends StatefulWidget {
+  const DeskLoader({super.key, this.label, this.size = 40, this.color});
+  final String? label;
+  final double size; // height of the tallest bar
+  final Color? color; // defaults to the accent colour
+
+  @override
+  State<DeskLoader> createState() => _DeskLoaderState();
+}
+
+class _DeskLoaderState extends State<DeskLoader> with SingleTickerProviderStateMixin {
+  static const _levels = [0.5, 0.85, 1.0, 0.7, 0.4];
+  final ValueNotifier<double> _t = ValueNotifier<double>(0); // seconds since it appeared
+  Ticker? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!Prefs.reduceMotion) _ticker = createTicker((elapsed) => _t.value = elapsed.inMicroseconds / 1e6)..start();
+  }
+
+  @override
+  void dispose() {
+    _ticker?.dispose();
+    _t.dispose();
+    super.dispose();
+  }
+
+  /// 0.25 to 1 and back. Each bar has its own speed and start, so the row never moves in lockstep.
+  double _level(int i, double t) {
+    final x = (t - i * 0.12) / ((520 + i * 70) / 1000);
+    if (x < 0) return 0.25;
+    final f = x % 2;
+    return 0.25 + 0.75 * Curves.easeInOut.transform(f <= 1 ? f : 2 - f);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final size = widget.size, bw = size / 6;
+    final still = _ticker == null;
+    Widget bar(int i, double level) => SizedBox(
+          width: bw, height: size,
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Container(
+              width: bw, height: size * level,
+              decoration: BoxDecoration(color: widget.color ?? p.accent, borderRadius: BorderRadius.circular(bw / 2)),
+            ),
+          ),
+        );
+    Widget bars(double t) => Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (var i = 0; i < _levels.length; i++) ...[
+              if (i > 0) SizedBox(width: bw * 0.7),
+              bar(i, still ? _levels[i] : _level(i, t)),
+            ],
+          ],
+        );
+    return Semantics(
+      label: widget.label ?? 'Loading',
+      child: ExcludeSemantics(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          still ? bars(0) : ValueListenableBuilder<double>(valueListenable: _t, builder: (_, t, __) => bars(t)),
+          if (widget.label != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Text(widget.label!, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: p.muted)),
+            ),
+        ]),
+      ),
+    );
+  }
+}

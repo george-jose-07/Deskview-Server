@@ -5,7 +5,7 @@ import '../core/app_core.dart';
 import '../core/theme.dart';
 import 'motion.dart';
 
-/// Shown first while the saved login is checked: the icon, a heartbeat line and a short status.
+/// Shown first while the saved login is checked: the icon, the loader bars and a short status.
 /// Afterwards the app goes to the sign-in screen, or straight to Home when someone is signed in.
 class SplashScreen extends StatelessWidget {
   const SplashScreen(this.app, {super.key});
@@ -29,9 +29,9 @@ class SplashScreen extends StatelessWidget {
           builder: (_, t, child) => Opacity(opacity: t, child: Transform.translate(offset: Offset(0, 14 * (1 - t)), child: child)),
           child: Text('DeskView', style: displayStyle(60, color: p.text)),
         ),
-        const SizedBox(height: 18),
-        SizedBox(width: 260, height: 56, child: PulseTrace(load: 35, color: p.accent)),
-        const SizedBox(height: 12),
+        const SizedBox(height: 26),
+        const DeskLoader(size: 44),
+        const SizedBox(height: 22),
         AnimatedSwitcher(
           duration: motion(200),
           child: Text(
