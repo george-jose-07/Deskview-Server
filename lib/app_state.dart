@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'ui/extras.dart' show undoBar;
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -345,24 +346,35 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
     if (u != null) _subscribeDevices(u.uid);
   }
 
-  Future<void> removeSelected() async {
-    final id = selectedDevice, u = user;
-    if (id == null || u == null) return;
+  final Set<String> pendingDelete = {};
+
+  /// Hides the device now and deletes it after 5 seconds unless Undo is pressed.
+  void deleteWithUndo(String id) {
+    if (!pendingDelete.add(id)) return;
+    notifyListeners();
+    final owner = user?.uid;
+    final timer = Timer(const Duration(seconds: 5), () async {
+      if (user?.uid == owner) await _delete(id);
+      pendingDelete.remove(id);
+      notifyListeners();
+    });
+    undoBar('Device deleted', () {
+      timer.cancel();
+      pendingDelete.remove(id);
+      notifyListeners();
+    });
+  }
+
+  Future<void> _delete(String id) async {
+    final u = user;
+    if (u == null) return;
     final mine = id == FirebaseService.deviceId;
-    if (!await confirm(mine
-        ? 'Delete this laptop from your account?\n\nIts data is removed from Firebase, remote access stops and you are signed out.'
-        : 'Delete this device and its data from Firebase?')) {
-      return;
-    }
     try {
       if (mine) await runner.stop(); // before deleting, so nothing is written afterwards
       await FirebaseService.removeDevice(id, u.uid);
-      selectedDevice = null;
       dlog('Device deleted from your account');
       if (mine) {
         await signOut('This laptop was deleted from your account.');
-      } else {
-        toast('Device deleted', 'good');
       }
     } catch (e) {
       dlog('Could not delete the device: $e');

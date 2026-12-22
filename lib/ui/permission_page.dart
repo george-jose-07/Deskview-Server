@@ -6,6 +6,7 @@ import '../core/theme.dart';
 import '../services/firebase_service.dart';
 import 'bento.dart';
 import 'controls.dart';
+import 'extras.dart';
 import 'motion.dart';
 import 'page_frame.dart';
 import 'widgets.dart';
@@ -161,6 +162,7 @@ class _DevicesTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
+    final devices = app.devices.where((d) => !app.pendingDelete.contains(d.id)).toList();
     return Column(children: [
       Expanded(
         child: Tile(
@@ -183,13 +185,13 @@ class _DevicesTab extends StatelessWidget {
                   ),
                 ),
             ]),
-            child: app.devices.isEmpty
+            child: devices.isEmpty
                 ? const EmptyNote('No devices on this account yet', 'Sign in to DeskView on your phone and it will show up here.', icon: Icons.devices_other_rounded)
                 : ListView.separated(
-                    itemCount: app.devices.length,
+                    itemCount: devices.length,
                     separatorBuilder: (_, __) => Divider(height: 1, indent: 12, endIndent: 12, color: p.line),
                     itemBuilder: (_, i) {
-                      final d = app.devices[i];
+                      final d = devices[i];
                       final mine = d.id == FirebaseService.deviceId;
                       final online = mine ? app.runner.running : d.online;
                       final access = mine ? app.access : d.accessGranted;
@@ -223,6 +225,10 @@ class _DevicesTab extends StatelessWidget {
                                     ]),
                                   ),
                                   DvChip(access ? 'Access on' : 'Access off', kind: access ? 'good' : 'muted', small: true),
+                                  Builder(builder: (button) => IconButton(
+                                    tooltip: 'Device options', icon: const Icon(Icons.more_vert_rounded),
+                                    onPressed: () => deviceMenu(button, app, d.id, d.name),
+                                  )),
                                 ]),
                               ),
                             ),
@@ -236,13 +242,17 @@ class _DevicesTab extends StatelessWidget {
       ),
       const SizedBox(height: 12),
       Row(children: [
-        DvButton('Refresh', app.refreshDevices, size: DvSize.sm, icon: Icons.refresh_rounded),
-        const SizedBox(width: 8),
-        DvButton('Delete device', app.selectedDevice == null ? null : app.removeSelected, size: DvSize.sm, icon: Icons.delete_outline_rounded),
+        StatefulBuilder(builder: (_, set) => IconButton.outlined(
+          tooltip: 'Refresh devices',
+          onPressed: () { set(() => _turns++); app.refreshDevices(); },
+          icon: AnimatedRotation(turns: _turns, duration: motion(600), curve: Curves.easeInOutCubic, child: const Icon(Icons.refresh_rounded)),
+        )),
       ]),
     ]);
   }
 }
+
+double _turns = 0;
 
 // ---------- Shared folders ----------
 

@@ -6,6 +6,7 @@ import '../core/app_core.dart';
 import '../core/theme.dart';
 import 'about_page.dart';
 import 'bento.dart' show Surface;
+import 'extras.dart';
 import 'home_page.dart';
 import 'motion.dart';
 import 'network_page.dart';
@@ -80,11 +81,12 @@ class _AppShellState extends State<AppShell> {
             _Sidebar(app, slim: slim, onToggle: canToggle ? () => setState(() => _collapsed = !_collapsed) : null),
             Expanded(
               child: AnimatedSwitcher(
-                duration: motion(240),
+                duration: motion(360),
+                switchInCurve: Curves.easeOutCubic, switchOutCurve: Curves.easeInCubic,
                 transitionBuilder: (child, animation) => FadeTransition(
                   opacity: animation,
                   child: SlideTransition(
-                    position: Tween<Offset>(begin: const Offset(0.012, 0), end: Offset.zero).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+                    position: Tween<Offset>(begin: const Offset(0, 0.025), end: Offset.zero).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
                     child: child,
                   ),
                 ),
@@ -183,14 +185,14 @@ class _SidebarState extends State<_Sidebar> with SingleTickerProviderStateMixin 
                       SizedBox(
                         height: 48,
                         child: _Clip(Row(children: [
-                          const SizedBox(width: 52, child: Center(child: Image(image: AssetImage('assets/deskview.png'), width: 34, height: 34))),
+                          SizedBox(width: 52, child: Center(child: ValueListenableBuilder<bool>(valueListenable: logoFlying, builder: (_, flying, __) => Opacity(opacity: flying ? 0 : 1, child: const Image(image: AssetImage('assets/deskview.png'), width: 34, height: 34))))),
                           Expanded(child: _Reveal(Text('DeskView', style: displayStyle(30, color: p.text)))),
                         ])),
                       ),
                       const SizedBox(height: 14),
                       Stack(fit: StackFit.passthrough, children: [
                         AnimatedPositioned(
-                          duration: motion(300), curve: Curves.easeOutCubic,
+                          duration: motion(460), curve: const Cubic(0.34, 1.3, 0.5, 1),
                           top: highlight ?? 0, left: 0, right: 0, height: _itemH,
                           child: AnimatedOpacity(
                             duration: motion(200), opacity: highlight == null ? 0 : 1,
@@ -332,7 +334,14 @@ class _NavRow extends StatelessWidget {
                   child: leading ??
                       TweenAnimationBuilder<Color?>(
                         tween: ColorTween(end: color), duration: motion(220),
-                        builder: (_, c, __) => Icon(icon, size: 22, color: c),
+                        builder: (_, c, __) => AnimatedScale(
+                          scale: selected ? 1.15 : 1, duration: motion(300), curve: Curves.easeOutBack,
+                          child: AnimatedSwitcher(
+                            duration: motion(260),
+                            transitionBuilder: (w, a) => RotationTransition(turns: Tween<double>(begin: 0.75, end: 1).animate(a), child: FadeTransition(opacity: a, child: w)),
+                            child: Icon(icon, key: ValueKey(icon), size: 22, color: c),
+                          ),
+                        ),
                       ),
                 ),
               ),

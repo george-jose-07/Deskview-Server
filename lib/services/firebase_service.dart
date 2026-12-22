@@ -180,6 +180,7 @@ class FirebaseService {
 
   static Future<void> setAccess(bool granted) => deviceRef.set({'access_granted': granted}, SetOptions(merge: true));
   static Future<void> setDisplayName(String name) => deviceRef.set({'display_name': cleanName(name)}, SetOptions(merge: true));
+  static Future<void> renameDevice(String id, String name) => db.collection('devices').doc(id).update({'display_name': cleanName(name)});
   static Future<void> setViewOptions(bool viewOnly, bool locked) =>
       deviceRef.set({'view_only': viewOnly, 'view_only_locked': locked}, SetOptions(merge: true));
 

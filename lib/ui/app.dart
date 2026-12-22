@@ -5,6 +5,7 @@ import '../app_state.dart';
 import '../core/app_core.dart';
 import '../core/theme.dart';
 import 'bento.dart' show GlassBackdrop;
+import 'extras.dart';
 import 'login_screens.dart';
 import 'shell.dart';
 import 'splash_screen.dart';
@@ -38,6 +39,14 @@ class _DeskViewAppState extends State<DeskViewApp> with WidgetsBindingObserver {
     return palFor(Prefs.accent, dark);
   }
 
+  Screen? _last;
+
+  void _watchSplash() {
+    final now = widget.app.screen;
+    if (_last == Screen.splash && now == Screen.main && !Prefs.reduceMotion) logoFlying.value = true;
+    _last = now;
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -45,6 +54,7 @@ class _DeskViewAppState extends State<DeskViewApp> with WidgetsBindingObserver {
       builder: (context, _) {
         final app = widget.app;
         final pal = _pal();
+        WidgetsBinding.instance.addPostFrameCallback((_) => _watchSplash());
         windowManager.setBrightness(pal.dark ? Brightness.dark : Brightness.light);
         return MaterialApp(
           title: 'DeskView',
@@ -53,14 +63,17 @@ class _DeskViewAppState extends State<DeskViewApp> with WidgetsBindingObserver {
           scaffoldMessengerKey: messengerKey,
           theme: buildTheme(pal),
           home: Scaffold(
-            body: Stack(fit: StackFit.expand, children: [
+            body: OfflineGate(child: Stack(fit: StackFit.expand, children: [
               if (Prefs.glass) const GlassBackdrop(),
               AnimatedSwitcher(
-              duration: motion(320),
+              duration: motion(420),
               switchInCurve: Curves.easeOutCubic,
               transitionBuilder: (child, animation) => FadeTransition(
                 opacity: animation,
-                child: ScaleTransition(scale: Tween<double>(begin: 0.985, end: 1).animate(animation), child: child),
+                child: SlideTransition(
+                  position: Tween<Offset>(begin: Offset(child.key == const ValueKey(Screen.signup) ? 0.08 : child.key == const ValueKey(Screen.login) ? -0.08 : 0, 0), end: Offset.zero).animate(animation),
+                  child: child,
+                ),
               ),
               child: KeyedSubtree(
                 key: ValueKey(app.screen),
@@ -72,7 +85,22 @@ class _DeskViewAppState extends State<DeskViewApp> with WidgetsBindingObserver {
                 },
               ),
             ),
-            ]),
+              ValueListenableBuilder<bool>(
+                valueListenable: logoFlying,
+                builder: (context, flying, _) => !flying ? const SizedBox.shrink() : LayoutBuilder(
+                  builder: (context, box) => TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: 1), duration: motion(700), curve: Curves.easeInOutCubic,
+                    onEnd: () => logoFlying.value = false,
+                    builder: (_, t, __) {
+                      final from = Rect.fromLTWH((box.maxWidth - 112) / 2, (box.maxHeight - 301) / 2, 112, 112);
+                      return Stack(children: [
+                        Positioned.fromRect(rect: Rect.lerp(from, const Rect.fromLTWH(32, 34, 34, 34), t)!, child: Image.asset('assets/deskview.png')),
+                      ]);
+                    },
+                  ),
+                ),
+              ),
+            ])),
           ),
         );
       },
