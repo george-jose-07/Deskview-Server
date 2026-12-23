@@ -88,6 +88,13 @@ class ServerRunner extends ChangeNotifier {
         }
         l.viewOnly = vo;
         l.viewOnlyLocked = data['view_only_locked'] == true;
+        // the phone asks "are you there?" by writing a new ping
+        final ping = data['ping'];
+        if (ping != null && ping != data['pong']) {
+          FirebaseService.deviceRef
+              .update({'pong': ping, 'online': true})
+              .catchError((e) => dlog('Ping reply failed: $e'));
+        }
       }
       if (!l.accessReady.isCompleted) l.accessReady.complete();
       onLiveChanged?.call();
@@ -114,7 +121,7 @@ class ServerRunner extends ChangeNotifier {
       final key = Firebase.app().options.apiKey;
       final r = await http
           .post(Uri.parse('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=$key'),
-              headers: {'Content-Type': 'application/json'}, body: jsonEncode({'idToken': (data['idToken'] ?? '').toString()}))
+          headers: {'Content-Type': 'application/json'}, body: jsonEncode({'idToken': (data['idToken'] ?? '').toString()}))
           .timeout(const Duration(seconds: 15));
       if (r.statusCode != 200) throw 'HTTP ${r.statusCode}';
       uid = (jsonDecode(r.body)['users'][0]['localId']).toString(); // Google checks the token
@@ -122,7 +129,7 @@ class ServerRunner extends ChangeNotifier {
       dlog('Rejected an offer with an invalid login token: $e');
       return false;
     }
-    if (live.ownerUid == null || uid != live.ownerUid) {
+    if (uid != FirebaseService.auth.currentUser?.uid || uid != live.ownerUid) {
       dlog('Rejected an offer from an account that does not own this laptop');
       return false;
     }
