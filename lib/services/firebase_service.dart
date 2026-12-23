@@ -16,6 +16,9 @@ class DeviceInfo {
   final bool accessGranted, online, viewOnly, viewOnlyLocked;
 }
 
+/// This laptop's record was deleted from the account.
+class DeviceRemoved implements Exception {}
+
 class AppUser {
   AppUser({required this.email, required this.uid, this.name = ''});
   final String email, uid;
@@ -140,7 +143,15 @@ class FirebaseService {
   // ---------- this laptop ----------
   /// Adds this laptop to the signed-in account and refreshes its static details.
   /// Returns true if remote access is currently ON.
-  static Future<bool> registerDevice(AppUser user) async {
+  /// [allowCreate] is true only after the user typed their password. With a saved login a
+  /// missing record means the laptop was deleted, so [DeviceRemoved] is thrown instead.
+  static Future<bool> registerDevice(AppUser user, {required bool allowCreate}) async {
+    if (!allowCreate) {
+      // ask the server, not the cache; offline this throws and the caller tries again
+      final mine = await db.collection('devices').where('owner_uid', isEqualTo: user.uid)
+          .get(const GetOptions(source: Source.server));
+      if (!mine.docs.any((d) => d.id == deviceId)) throw DeviceRemoved();
+    }
     DocumentSnapshot<Map<String, dynamic>>? doc;
     var lockedByOther = false;
     try {
@@ -178,11 +189,11 @@ class FirebaseService {
     return changedOwner ? false : existing['access_granted'] == true;
   }
 
-  static Future<void> setAccess(bool granted) => deviceRef.set({'access_granted': granted}, SetOptions(merge: true));
-  static Future<void> setDisplayName(String name) => deviceRef.set({'display_name': cleanName(name)}, SetOptions(merge: true));
+  static Future<void> setAccess(bool granted) => deviceRef.update({'access_granted': granted});
+  static Future<void> setDisplayName(String name) => deviceRef.update({'display_name': cleanName(name)});
   static Future<void> renameDevice(String id, String name) => db.collection('devices').doc(id).update({'display_name': cleanName(name)});
   static Future<void> setViewOptions(bool viewOnly, bool locked) =>
-      deviceRef.set({'view_only': viewOnly, 'view_only_locked': locked}, SetOptions(merge: true));
+      deviceRef.update({'view_only': viewOnly, 'view_only_locked': locked});
 
   static Future<void> setOnline(bool flag) async {
     try {
@@ -212,6 +223,14 @@ class FirebaseService {
   /// The account's devices, live (the Python app polled).
   static Stream<List<DeviceInfo>> devicesStream(String uid) =>
       db.collection('devices').where('owner_uid', isEqualTo: uid).snapshots().map(_devicesFrom);
+
+  /// False once the server says this laptop is no longer on the account.
+  static Stream<bool> onAccountStream(String uid) => db
+      .collection('devices')
+      .where('owner_uid', isEqualTo: uid)
+      .snapshots(includeMetadataChanges: true)
+      .where((s) => !s.metadata.isFromCache) // an offline cache proves nothing
+      .map((s) => s.docs.any((d) => d.id == deviceId));
 
   static Future<void> removeDevice(String id, String ownerUid) async {
     final ref = db.collection('devices').doc(id);

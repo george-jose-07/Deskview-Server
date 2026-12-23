@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
@@ -248,12 +247,61 @@ class NetCounters {
   return (read: read, write: write);
 }
 
-// ---------- top programs (PowerShell, refreshed about every 5 seconds) ----------
+// ---------- top programs (NtQuerySystemInformation, refreshed about every 5 seconds) ----------
 
-const _procScript = r'''
-$ErrorActionPreference = 'SilentlyContinue'
-Get-Process | ForEach-Object { $c = [double]$_.CPU; "$($_.Id)|$($_.ProcessName)|$($c.ToString([cultureinfo]::InvariantCulture))|$($_.WorkingSet64)" }
-''';
+typedef _Proc = ({int pid, String name, double cpu, int ws});
+
+/// Every running program: id, name, CPU seconds used so far and working set in bytes.
+/// Returns null if Windows would not give the list.
+List<_Proc>? _listProcesses() {
+  const infoClass = 5; // SystemProcessInformation
+  const lengthMismatch = -1073741820; // STATUS_INFO_LENGTH_MISMATCH (0xC0000004)
+  final needed = calloc<Uint32>();
+  var size = 512 * 1024;
+  try {
+    // the list can grow between calls, so retry with a bigger buffer a few times
+    for (var attempt = 0; attempt < 5; attempt++) {
+      final buf = calloc<Uint8>(size);
+      try {
+        final status = ntQuerySystemInformation(infoClass, buf, size, needed);
+        if (status == lengthMismatch) {
+          size = (needed.value > size ? needed.value : size) + 64 * 1024;
+          continue;
+        }
+        if (status != 0) return null;
+        final bd = buf.asTypedList(size).buffer.asByteData();
+        final out = <_Proc>[];
+        var o = 0;
+        while (true) {
+          // offsets in SYSTEM_PROCESS_INFORMATION on 64-bit Windows
+          final next = bd.getUint32(o, Endian.little);
+          final user = bd.getInt64(o + 40, Endian.little);
+          final kernel = bd.getInt64(o + 48, Endian.little);
+          final nameBytes = bd.getUint16(o + 56, Endian.little);
+          final namePtr = bd.getUint64(o + 64, Endian.little);
+          final pid = bd.getUint64(o + 80, Endian.little);
+          final ws = bd.getUint64(o + 144, Endian.little);
+          var name = '';
+          if (nameBytes > 0 && namePtr != 0) {
+            name = Pointer<Utf16>.fromAddress(namePtr).toDartString(length: nameBytes ~/ 2);
+            // Get-Process showed names without ".exe", so keep it that way
+            if (name.toLowerCase().endsWith('.exe')) name = name.substring(0, name.length - 4);
+          }
+          // times are in 100 ns units
+          out.add((pid: pid, name: name, cpu: (user + kernel) / 1e7, ws: ws));
+          if (next == 0) break;
+          o += next;
+        }
+        return out;
+      } finally {
+        calloc.free(buf);
+      }
+    }
+    return null;
+  } finally {
+    calloc.free(needed);
+  }
+}
 
 class _ProcSampler {
   double at = 0;
@@ -272,7 +320,8 @@ class _ProcSampler {
 
   Future<void> _run() async {
     try {
-      final out = await runPowerShell(_procScript, timeout: const Duration(seconds: 20));
+      final procs = _listProcesses();
+      if (procs == null) return; // keep the last list
       final now = nowSec();
       // after a long pause the old reading says nothing about "right now", so start over
       final since = at > 0 ? now - at : 0.0;
@@ -280,15 +329,12 @@ class _ProcSampler {
       final ncpu = Platform.numberOfProcessors;
       final cpuBy = <String, double>{}, ramBy = <String, int>{};
       final nextPrev = <int, double>{};
-      for (final line in const LineSplitter().convert(out)) {
-        final f = line.trim().split('|');
-        if (f.length < 4) continue;
-        final pid = int.tryParse(f[0]) ?? 0;
-        if (pid == 0) continue;
-        final name = f[1].isEmpty ? '?' : f[1];
-        final cpu = double.tryParse(f[2]) ?? 0;
-        final ws = int.tryParse(f[3]) ?? 0;
-        ramBy[name] = (ramBy[name] ?? 0) + ws;
+      for (final proc in procs) {
+        final pid = proc.pid;
+        if (pid == 0) continue; // the idle process
+        final name = proc.name.isEmpty ? '?' : proc.name;
+        final cpu = proc.cpu;
+        ramBy[name] = (ramBy[name] ?? 0) + proc.ws;
         nextPrev[pid] = cpu;
         if (elapsed > 0 && prev.containsKey(pid)) {
           final used = cpu - prev[pid]!;
@@ -468,8 +514,26 @@ class SystemStats {
     };
   }
 
+  static const _wifiMaxAge = 15.0; // seconds
+  Future<Map<String, dynamic>>? _wifi;
+  double _wifiAt = 0;
+
   /// The small Wi-Fi block of the stats message (values are the strings netsh prints).
-  Future<Map<String, dynamic>> wifiInfo() async {
+  /// netsh is a separate program, so its answer is reused for [_wifiMaxAge] seconds.
+  Future<Map<String, dynamic>> wifiInfo() {
+    final cached = _wifi;
+    if (cached != null && nowSec() - _wifiAt < _wifiMaxAge) return cached;
+    _wifiAt = nowSec();
+    final fresh = _readWifi();
+    _wifi = fresh;
+    // a failed read is not kept
+    fresh.then((_) {}, onError: (_) {
+      _wifi = null;
+    });
+    return fresh;
+  }
+
+  Future<Map<String, dynamic>> _readWifi() async {
     final raw = await runCommand('netsh', ['wlan', 'show', 'interfaces'], timeout: const Duration(seconds: 10));
     String? extract(String field) {
       final m = RegExp('$field\\s*:\\s*(.+)').firstMatch(raw);

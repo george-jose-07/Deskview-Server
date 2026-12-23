@@ -61,6 +61,9 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
   double _viewPauseUntil = 0;
   bool _hintShown = false;
   StreamSubscription<List<DeviceInfo>>? _devSub;
+  StreamSubscription<bool>? _removedSub;
+  bool _mayCreateDevice = false; // true only between a typed sign-in and registration
+  bool _signingOut = false;
   bool? _lastTrayRunning;
   double _tipAt = 0;
 
@@ -224,7 +227,7 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
     try {
       final u = await FirebaseService.signIn(email, password);
       _setBusy(false);
-      await enterMain(u);
+      await enterMain(u, freshLogin: true);
     } catch (e) {
       _setBusy(false);
       setLoginMsg(e.toString(), error: true);
@@ -238,15 +241,16 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
       final u = await FirebaseService.createAccount(name: name, email: email, password: password, dob: dob);
       _setBusy(false);
       setSignupMsg('');
-      await enterMain(u);
+      await enterMain(u, freshLogin: true);
     } catch (e) {
       _setBusy(false);
       setSignupMsg(e.toString(), error: true);
     }
   }
 
-  Future<void> enterMain(AppUser u) async {
+  Future<void> enterMain(AppUser u, {bool freshLogin = false}) async {
     user = u;
+    _mayCreateDevice = freshLogin;
     screen = Screen.main;
     page = NavPage.home;
     notifyListeners();
@@ -265,9 +269,12 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
     if (u == null) return;
     _setBusy(true);
     try {
-      final granted = await FirebaseService.registerDevice(u);
+      final granted = await FirebaseService.registerDevice(u, allowCreate: _mayCreateDevice);
       _setBusy(false);
+      if (user != u) return; // signed out while we were waiting
       _registerFailures = 0;
+      _mayCreateDevice = false;
+      _watchRemoval(u.uid);
       accessCache = granted;
       if (granted) {
         dlog('Remote access is already ON - starting the server');
@@ -275,8 +282,12 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
       } else {
         dlog("Remote access is OFF. Press 'Grant access' to turn it on.");
       }
+    } on DeviceRemoved {
+      _setBusy(false);
+      if (user == u) await _signOutRemoved();
     } catch (e) {
       _setBusy(false);
+      if (user != u) return;
       _registerFailures++;
       final wait = (30 * (1 << (_registerFailures - 1))).clamp(30, 600).toInt();
       dlog('Could not reach Firebase: $e. Trying again in $wait seconds...');
@@ -284,7 +295,21 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
     }
   }
 
+  /// Signs out as soon as this laptop is deleted from the phone, another laptop or Firebase.
+  void _watchRemoval(String uid) {
+    _removedSub?.cancel();
+    _removedSub = FirebaseService.onAccountStream(uid).listen((onAccount) {
+      if (!onAccount) unawaited(_signOutRemoved());
+    }, onError: (e) => dlog('Removal listener: $e'));
+  }
+
+  Future<void> _signOutRemoved() => signOut('This laptop was deleted from your account.');
+
   Future<void> signOut([String message = '', bool error = false]) async {
+    if (_signingOut || user == null) return;
+    _signingOut = true;
+    await _removedSub?.cancel();
+    _removedSub = null;
     await runner.stop();
     await FirebaseAuth.instance.signOut();
     await _devSub?.cancel();
@@ -294,6 +319,7 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
     nameLoaded = false;
     devicesLoaded = false;
     dlog('Signed out');
+    _signingOut = false;
     screen = Screen.login;
     setLoginMsg(message, error: error);
     showWindow();
@@ -370,13 +396,17 @@ class AppState extends ChangeNotifier with TrayListener, WindowListener {
     if (u == null) return;
     final mine = id == FirebaseService.deviceId;
     try {
-      if (mine) await runner.stop(); // before deleting, so nothing is written afterwards
+      if (mine) {
+        await _removedSub?.cancel(); // we sign out ourselves below
+        await runner.stop(); // before deleting, so nothing is written afterwards
+      }
       await FirebaseService.removeDevice(id, u.uid);
       dlog('Device deleted from your account');
       if (mine) {
-        await signOut('This laptop was deleted from your account.');
+        await _signOutRemoved();
       }
     } catch (e) {
+      if (mine) _watchRemoval(u.uid);
       dlog('Could not delete the device: $e');
       toast('Could not delete the device', 'bad');
     }
