@@ -12,6 +12,7 @@ import '../services/usage_store.dart';
 import 'charts.dart';
 import 'bento.dart';
 import 'controls.dart';
+import 'hw_panel.dart';
 import 'monitor_panels.dart';
 import 'motion.dart';
 import 'page_frame.dart';
@@ -180,6 +181,11 @@ class _MetricDetailState extends State<MetricDetail> {
             BentoTile(_liveGraphTile(context), w: 8, m: 6),
             for (final t in _tiles(context)) BentoTile(t, w: 3, m: 3, n: 1, rows: 1),
             BentoTile(_history(context), w: 12, rows: 3),
+          ]),
+          const SizedBox(height: Dv.gap),
+          HwPanel(switch (id) { 'cpu' => HwKind.cpu, 'gpu' => HwKind.gpu, 'ram' => HwKind.ram, 'disk' => HwKind.disk, _ => HwKind.network }, fit: true),
+          const SizedBox(height: Dv.gap),
+          Bento(key: ValueKey('$id-more'), [
             ..._extras(context),
             if (spec.alertKey != null) BentoTile(_alerts(context), w: 12),
           ]),
@@ -403,7 +409,7 @@ class _MetricDetailState extends State<MetricDetail> {
       case 'cpu':
         return [const BentoTile(ThreadsPanel(), w: 6, m: 6), const BentoTile(TopProgramsPanel(memory: false), w: 6, m: 6)];
       case 'gpu':
-        return [BentoTile(_gpuPanel(context), w: 12, rows: 2)];
+        return [if (mon.hasGpu) BentoTile(_gpuPanel(context), w: 12, rows: 2)];
       case 'ram':
         return [BentoTile(_memoryPanel(context), w: 6, m: 6), const BentoTile(TopProgramsPanel(memory: true), w: 6, m: 6)];
       case 'disk':

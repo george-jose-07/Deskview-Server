@@ -45,7 +45,18 @@ if ($disks.Count -eq 0) {
        health = ''; firmware = (T $_.FirmwareRevision) } })
 }
 
+$net = @(Get-NetAdapter -Physical | Where-Object { $_.PhysicalMediaType -notlike '*BlueTooth*' } | ForEach-Object {
+  $ip = (Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
+  @{ type = $(if ($_.PhysicalMediaType -like '*802.11*') { 'Wi-Fi' } else { 'Ethernet' }); ip = (T $ip); name = (T $_.InterfaceDescription); status = (T $_.Status); mac = (T $_.MacAddress); link = (T $_.LinkSpeed); driver = (T $_.DriverVersion) } })
+$bt = @(Get-PnpDevice -Class Bluetooth -PresentOnly | Where-Object { $_.InstanceId -match '^(USB|PCI|BTHENUM\\DEV_|BTHLE\\DEV_)' } | ForEach-Object {
+  @{ name = (T $_.FriendlyName); status = (T $_.Status); adapter = [bool]($_.InstanceId -match '^(USB|PCI)') } })
+$rpm = @{}
+Get-PhysicalDisk | ForEach-Object {
+  $v = [uint32]$_.SpindleSpeed
+  if ($v -eq 0) { $rpm[(T $_.FriendlyName)] = 'SSD (no RPM)' } elseif ($v -lt 4294967295) { $rpm[(T $_.FriendlyName)] = "$v RPM" } }
+
 $result = @{
+  net = $net; bt = $bt; rpm = $rpm
   cpu = $cpu; gpu = $gpu; disks = $disks
   ram = @{ sticks = $sticks; slots = [int]$ramArray.MemoryDevices; total_bytes = [double]$cs.TotalPhysicalMemory }
   system = @{ maker = (T $cs.Manufacturer); model = (T $cs.Model); type = (T $cs.SystemType);
@@ -155,7 +166,7 @@ Future<Map<String, dynamic>> readDeviceDetails() async {
     final kind = (d['kind'] ?? '').toString(), bus = (d['bus'] ?? '').toString();
     final parts = [if (kind.isNotEmpty && kind.toLowerCase() != 'unspecified') kind, if (bus.isNotEmpty) bus];
     disks.add({
-      'name': _s(d['name']) ?? 'Disk', 'size_gb': (_d(d['bytes']) / 1e9).round(),
+      'name': _s(d['name']) ?? 'Disk', 'rpm': (raw['rpm'] as Map?)?[d['name']], 'size_gb': (_d(d['bytes']) / 1e9).round(),
       'kind': parts.isEmpty ? null : parts.join(' · '), 'health': _s(d['health']), 'firmware': _s(d['firmware']),
     });
   }
@@ -166,6 +177,7 @@ Future<Map<String, dynamic>> readDeviceDetails() async {
     'system': {
       for (final k in ['maker', 'model', 'type', 'os', 'os_version', 'os_build', 'os_arch', 'installed']) k: _s(system[k])
     },
+    'net': asList(raw['net']), 'bt': asList(raw['bt']),
     'cpu': cpu, 'gpus': gpus, 'ram': ram, 'disks': disks,
     'board': {'maker': _s(board['maker']), 'product': _s(board['product'])},
     'bios': {'maker': _s(bios['maker']), 'version': _s(bios['version']), 'date': _s(bios['date'])},

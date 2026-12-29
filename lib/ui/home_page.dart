@@ -11,6 +11,7 @@ import '../services/alert_engine.dart';
 import '../services/live_monitor.dart';
 import 'bento.dart';
 import 'charts.dart';
+import 'hw_panel.dart';
 import 'metric_detail.dart';
 import 'monitor_panels.dart';
 import 'motion.dart';
@@ -119,14 +120,15 @@ class _HomePageState extends State<HomePage> {
             Bento([
               BentoTile(_slot(_hero(context, name, hot), const SkeletonHero()), w: 12, rows: 1),
               BentoTile(_slot(_cpu(context), const SkeletonMetricTile())),
-              BentoTile(_slot(_gpu(context), const SkeletonMetricTile())),
+              BentoTile(_slot(HwListen(_gpu), const SkeletonMetricTile())),
               BentoTile(_slot(_memory(context), const SkeletonMetricTile())),
               BentoTile(_slot(_disk(context), const SkeletonMetricTile()), w: 6),
               BentoTile(_slot(_network(context), const SkeletonMetricTile()), w: 6),
               const BentoTile(TopProgramsPanel(memory: false)),
               const BentoTile(TopProgramsPanel(memory: true)),
               const BentoTile(DrivesPanel()),
-              const BentoTile(ThreadsPanel(), w: 12),
+              const BentoTile(HwPanel(HwKind.battery), w: 6, rows: 3),
+              const BentoTile(ThreadsPanel(), w: 6, rows: 3),
             ]),
           ]),
         );
@@ -184,6 +186,21 @@ class _HomePageState extends State<HomePage> {
 
   Widget _gpu(BuildContext context) {
     final p = context.pal;
+    final monitor = HwMonitor.instance;
+    final g = monitor.activeGpu;
+    if (g != null) {
+      final nvidia = '${g['name']}'.toUpperCase().contains('NVIDIA');
+      final temp = nvidia ? _n(mon.gpuHw?['temp_c']) : null;
+      return _MetricTile(
+        id: 'gpu', onOpen: _open,
+        icon: Icons.developer_board_rounded, title: 'Graphics', color: p.series1,
+        value: (g['use'] as num).clamp(0, 100).toDouble(), format: (v) => '${v.round()}%', note: '${g['name']}',
+        hot: nvidia && mon.alerting.contains('gpu'),
+        graph: LineGraph(series: [GraphSeries(monitor.history[g['id']] ?? [], p.series1)], maxY: 100, label: (v) => '100%'),
+        footer: Text('${temp == null ? '' : '${temp.round()} °C   '}Memory ${(((g['dedicated'] as num) + (g['shared'] as num)) / 1073741824).toStringAsFixed(1)} GB in use',
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.muted)),
+      );
+    }
     if (!mon.hasGpu) {
       return _MetricTile(
         id: 'gpu', onOpen: _open,

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../core/app_core.dart';
 import '../core/theme.dart';
+import '../services/device_details.dart';
 import '../services/live_monitor.dart';
 import '../services/net_tools.dart';
 import 'bento.dart';
@@ -28,6 +29,7 @@ class _NetworkPageState extends State<NetworkPage> {
 
   Map<String, dynamic>? wifi;
   String? wifiError;
+  List adapters = const [];
 
   bool testing = false;
   String testStatus = '';
@@ -43,6 +45,9 @@ class _NetworkPageState extends State<NetworkPage> {
     super.initState();
     mon.acquire();
     _loadWifi();
+    getDeviceDetails().then((d) {
+      if (mounted) setState(() => adapters = (d['net'] as List?) ?? const []);
+    }, onError: (_) {});
     _timer = Timer.periodic(const Duration(seconds: 10), (_) => _loadWifi());
   }
 
@@ -239,6 +244,13 @@ class _NetworkPageState extends State<NetworkPage> {
       add('Router', w['router_ip']);
       final dns = (w['dns'] as List?)?.join(', ');
       add('DNS servers', dns);
+    }
+    for (final a in adapters) {
+      if (a['type'] != 'Ethernet') continue;
+      rows.add(InfoRow.text('Ethernet', '${a['name']}'));
+      rows.add(InfoRow.text('Ethernet status', '${a['status']} · ${a['link']}'));
+      if ('${a['ip']}'.isNotEmpty) rows.add(InfoRow.text('Ethernet IP', '${a['ip']}'));
+      rows.add(InfoRow.text('Ethernet MAC', '${a['mac']}'));
     }
     return Tile(icon: Icons.wifi_rounded, title: 'Connection', child: SingleChildScrollView(child: Column(children: rows)));
   }

@@ -143,6 +143,24 @@ class _AboutPageState extends State<AboutPage> {
     _add(b, 'BIOS date', bios['date']);
     out.add(_Section(Icons.developer_mode_rounded, 'Motherboard and BIOS', b));
 
+    for (final x in (d['net'] as List?) ?? const []) {
+      final w = <(String, String)>[];
+      _add(w, 'Adapter', x['name']);
+      _add(w, 'Status', x['status']);
+      _add(w, 'Link speed', x['link']);
+      _add(w, 'MAC address', x['mac']);
+      _add(w, 'IP address', x['ip']);
+      _add(w, 'Driver', x['driver']);
+      final wireless = x['type'] == 'Wi-Fi';
+      out.add(_Section(wireless ? Icons.wifi_rounded : Icons.settings_ethernet_rounded, '${x['type']}', w));
+    }
+
+    final bt = <(String, String)>[];
+    for (final x in (d['bt'] as List?) ?? const []) {
+      _add(bt, x['adapter'] == true ? 'Adapter' : 'Paired device', _join([x['name'], '(${x['status']})']));
+    }
+    if (bt.isNotEmpty) out.add(_Section(Icons.bluetooth_rounded, 'Bluetooth', bt));
+
     return out;
   }
 
@@ -234,7 +252,6 @@ class _AboutPageState extends State<AboutPage> {
     final ram = (d['ram'] as Map?) ?? {};
     final shown = [for (final s in sections) if (s.rows.isNotEmpty) s];
 
-    // Sections go two to a row. Both cards of a row get the height of the taller one.
     final tiles = <BentoTile>[
       BentoTile(
         Tile(
@@ -269,19 +286,31 @@ class _AboutPageState extends State<AboutPage> {
         w: 12, rows: 1,
       ),
     ];
-    for (var i = 0; i < shown.length; i += 2) {
-      final pair = shown.skip(i).take(2).toList();
-      final rows = pair.map((s) => Bento.rowsFor(_rowsHeight(s))).reduce((a, b) => a > b ? a : b);
-      for (final s in pair) {
-        tiles.add(BentoTile(
-          Tile(
-            icon: s.icon, title: s.title,
-            child: SingleChildScrollView(child: Column(children: [for (final (label, value) in s.rows) InfoRow.text(label, value)])),
+    // Each card is as tall as its rows; the next one goes into the shorter column.
+    Widget card(_Section s) => Padding(
+          padding: const EdgeInsets.only(top: Dv.gap),
+          child: Tile(
+            wrap: true, icon: s.icon, title: s.title,
+            child: Column(children: [for (final (label, value) in s.rows) InfoRow.text(label, value)]),
           ),
-          w: 6, m: 6, rows: rows,
-        ));
-      }
-    }
-    return Bento(tiles);
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Bento(tiles),
+      LayoutBuilder(builder: (context, box) {
+        if (box.maxWidth < 560) return Column(children: [for (final s in shown) card(s)]);
+        final cols = [<Widget>[], <Widget>[]];
+        final heights = [0.0, 0.0];
+        for (final s in shown) {
+          final c = heights[0] <= heights[1] ? 0 : 1;
+          cols[c].add(card(s));
+          heights[c] += _rowsHeight(s) + 70;
+        }
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Column(children: cols[0])),
+          const SizedBox(width: Dv.gap),
+          Expanded(child: Column(children: cols[1])),
+        ]);
+      }),
+    ]);
   }
 }
