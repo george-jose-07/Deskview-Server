@@ -10,6 +10,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:http/http.dart' as http;
 
 import '../core/app_core.dart';
+import '../ui/hw_panel.dart' show HwMonitor;
 import 'chan.dart';
 import 'clipboard_share.dart';
 import 'device_details.dart';
@@ -193,14 +194,29 @@ class ServerRunner extends ChangeNotifier {
   // ---------- channels ----------
   Future<void> _sendStats(Chan ch, SessionCtx ctx) async {
     dlog('Stats streaming started');
-    while (ctx.alive && ch.open) {
-      try {
-        ch.sendText(jsonEncode(await SystemStats.instance.collect()));
-      } catch (e) {
-        dlog('Stats send failed: $e');
-        break;
+    final hw = HwMonitor.instance..attach();
+    try {
+      while (ctx.alive && ch.open) {
+        try {
+          final data = await SystemStats.instance.collect();
+          final d = hw.data;
+          if (d != null) {
+            data['gpus'] = d['gpus'];
+            data['cpu_mhz'] = d['mhz'];
+            data['disk_ms'] = hw.diskMs;
+            final extra = d['battery'];
+            final basic = data['battery'];
+            if (extra is Map && basic is Map) data['battery'] = {...extra, ...basic};
+          }
+          ch.sendText(jsonEncode(data));
+        } catch (e) {
+          dlog('Stats send failed: $e');
+          break;
+        }
+        await Future.delayed(const Duration(milliseconds: 1500));
       }
-      await Future.delayed(const Duration(milliseconds: 1500));
+    } finally {
+      hw.detach();
     }
     dlog('Stats streaming stopped');
   }
